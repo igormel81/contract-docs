@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createApp } from '../server/main.mjs';
 import { rules } from '../server/rules.mjs';
 import { createProgressiveAnalysis } from '../server/progressive-analysis.mjs';
+import { hash } from '../server/security.mjs';
 
 // In-memory double for a cloud provider (OpenAICompatibleProvider/AnthropicProvider
 // shape): exercises the CloudRunner queue/stage glue (server/cloud-runner.mjs)
@@ -144,6 +145,21 @@ test('proposal() returns text and usage, and is refused while busy', async t => 
   assert.ok(typeof result.proposal === 'string' && result.proposal.length > 0, 'proposal text returned');
   assert.deepEqual(result.usage, { input_tokens: 1, output_tokens: 1 });
   assert.equal(result.execution.provider, 'openai');
+});
+
+test('HTTP proposal endpoint passes the analysis inference pin to the cloud runner', async t => {
+  const { app, userId, snapshot, capture } = await fixture(t);
+  seedAnalysis(app, 'a-http', userId, snapshot);
+  await app.runner.tick();
+  app.db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(hash('test-session'), userId, Date.now() + 60000);
+  const response = await fetch(`http://127.0.0.1:${app.server.address().port}/docs/api/analyses/a-http/proposal`, { method: 'POST',
+    headers: { Origin: 'http://127.0.0.1:3107', 'X-Docs-Request': '1', 'Content-Type': 'application/json', Cookie: 'docs_session=test-session' },
+    body: JSON.stringify({ finding_id: 'test-finding' }) });
+  const body = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.match(body.proposal, /площадок/);
+  assert.equal(capture.at(-1).stage, 'proposal');
+  assert.equal(capture.at(-1).data.inference, undefined, 'the pin is checked, not sent to the model');
 });
 
 test('login() is refused; cloud mode does not use Codex device-auth', async t => {

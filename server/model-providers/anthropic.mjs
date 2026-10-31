@@ -155,7 +155,7 @@ export class AnthropicProvider {
     });
   }
   #prepare(input) {
-    if (!input || !['primary', 'review', 'proposal'].includes(input.stage) || !text(input.model, 200) || input.model !== this.#config.model) throw failure('model_mismatch', 400);
+    if (!input || !['qualification', 'primary', 'review', 'proposal'].includes(input.stage) || !text(input.model, 200) || input.model !== this.#config.model) throw failure('model_mismatch', 400);
     if (typeof input.instructions !== 'string' || !input.instructions.trim() || !input.jsonSchema || typeof input.jsonSchema !== 'object' || Array.isArray(input.jsonSchema)) throw failure('configuration_error', 400);
     let schema, data;
     try {

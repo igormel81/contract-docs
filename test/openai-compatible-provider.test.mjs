@@ -62,6 +62,12 @@ test('json_schema mode (kimi/openai path) returns parsed JSON and usage', async 
   assert.equal(seen[0].headers.authorization, 'Bearer test-key-kimi');
 });
 
+test('every analysis stage, including qualification, is accepted', async t => {
+  const { baseUrl } = await fixture(t, '/v1/chat/completions');
+  const provider = new OpenAICompatibleProvider({ ...kimiConfig, baseUrl });
+  for (const stage of ['qualification', 'primary', 'review', 'proposal']) assert.deepEqual((await provider.generate(input({ stage, model: kimiConfig.model }))).json, { ok: true });
+});
+
 test('json_object mode (deepseek path) returns parsed JSON without vendor-side schema enforcement', async t => {
   const { seen, baseUrl } = await fixture(t, '/chat/completions');
   const provider = new OpenAICompatibleProvider({ ...deepseekConfig, baseUrl });

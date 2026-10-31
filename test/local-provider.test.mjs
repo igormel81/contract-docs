@@ -56,7 +56,7 @@ test('local provider probes actual model/tokenizer routes and distinguishes decl
 
 test('all stages tokenize identical full serialized messages/schema/template before generating', async t => {
   const { config, seen } = await fixture(t); const provider = new LocalModelProvider(config);
-  for (const stage of ['primary', 'review', 'proposal']) {
+  for (const stage of ['qualification', 'primary', 'review', 'proposal']) {
     const request = input({ stage }), tokens = await provider.countTokens(request), result = await provider.generate(request);
     assert.deepEqual(result.json, { ok: true }); assert.equal(result.inputTokens, tokens);
     assert.equal(result.usage.inputTokens, tokens); assert.equal(result.finishReason, 'stop');

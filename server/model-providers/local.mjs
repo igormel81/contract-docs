@@ -168,7 +168,7 @@ export class LocalModelProvider {
   }
   #prepare(input) {
     const c = this.#config;
-    if (!input || !['primary', 'review', 'proposal'].includes(input.stage) || !text(input.model) || input.model !== c.model) throw failure('model_mismatch', 400);
+    if (!input || !['qualification', 'primary', 'review', 'proposal'].includes(input.stage) || !text(input.model) || input.model !== c.model) throw failure('model_mismatch', 400);
     if (typeof input.instructions !== 'string' || !input.instructions.trim() || !input.jsonSchema || typeof input.jsonSchema !== 'object' || Array.isArray(input.jsonSchema)) throw failure('configuration_error', 400);
     if (input.temporary && c.temporaryPolicy !== 'memory-only-attested') throw failure('capability_error', 503);
     let schema, data, validate;

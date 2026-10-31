@@ -10,20 +10,22 @@ import { legalCorpusDigest, legalPackageSigningPayload } from '../server/legal-p
 
 const fakeCodex = fileURLToPath(new URL('./fake-codex.py', import.meta.url));
 const issuer = generateKeyPairSync('ed25519');
+// Dates follow the real clock: the API validates package expiry against Date.now().
+const day = offset => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
 const source = {
   publisher: 'Synthetic test publisher', sourceUrl: 'https://government.ru/synthetic-api-test',
-  retrievalMethod: 'synthetic_fixture', retrievedAt: '2026-09-06', directFetchStatus: 'unavailable',
+  retrievalMethod: 'synthetic_fixture', retrievedAt: day(-1), directFetchStatus: 'unavailable',
   currentEditionVerified: false, normalization: 'Synthetic fixture.'
 };
 function packageBytes(id, version, textSuffix = '') {
   const corpus = {
-    version, status: 'reference_only', checkedAt: '2026-09-06', currentAsOf: null, reviewDueAt: '2026-10-06',
+    version, status: 'reference_only', checkedAt: day(-1), currentAsOf: null, reviewDueAt: day(30),
     edition: `Synthetic ${version}`, limitations: ['Synthetic test data only.'], provenance: source,
     norms: [{ id: 'SYNTHETIC-1', title: 'Synthetic norm', article: '1', paragraph: '1', act: 'Synthetic act',
       text: `Synthetic text ${textSuffix}`, topics: ['test'], interpretation: 'Synthetic.' }]
   };
   const envelope = { manifest: { schemaVersion: 1, packageId: id, edition: corpus.edition,
-    createdAt: '2026-09-06T10:00:00Z', expiresAt: '2026-10-01T00:00:00Z', sha256: legalCorpusDigest(corpus) },
+    createdAt: `${day(-1)}T10:00:00Z`, expiresAt: `${day(25)}T00:00:00Z`, sha256: legalCorpusDigest(corpus) },
     corpus, signature: { algorithm: 'Ed25519', keyId: 'test-publisher', value: '' } };
   envelope.signature.value = sign(null, legalPackageSigningPayload(envelope), issuer.privateKey).toString('base64');
   return Buffer.from(JSON.stringify(envelope));

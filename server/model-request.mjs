@@ -23,7 +23,8 @@ export function analysisRequest(snapshot, stage, primary = null, preliminaryQual
   return { prompt, schema: lookup ? organizationSchema : qualification ? qualificationSchema : review ? reviewSchema : schema, base, instructions, data };
 }
 
-export function proposalRequest(request) {
+export function proposalRequest({ inference, ...request }) {
+  // The inference pin is checked by the runner and is not model input.
   return { prompt: `${proposalInstruction}\n${legalInstruction}\nДАННЫЕ:\n${JSON.stringify(request)}`, schema: proposalSchema,
     instructions: `${proposalInstruction}\n${legalInstruction}`, data: request };
 }

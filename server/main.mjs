@@ -555,7 +555,7 @@ export async function createApp(options = {}) {
           return block?{document:document.name,clause:block.locator?.label||'без номера',text:block.text.slice(0,6000)}:null;
         }).filter(Boolean);
         const rule=snapshot.rules.find(r=>r.id===finding.rule);
-        const answer=await runner.proposal({profile:snapshot.profile,rule:rule&&{id:rule.id,title:rule.title,instruction:rule.instruction,avoid:rule.avoid},
+        const answer=await runner.proposal({inference:snapshot.inference,profile:snapshot.profile,rule:rule&&{id:rule.id,title:rule.title,instruction:rule.instruction,avoid:rule.avoid},
           finding:{rule:finding.rule,title:finding.title,description:finding.description,severity:finding.severity,legalSources:finding.legalSources||[]},
           legal:snapshot.legal?{...snapshot.legal,norms:snapshot.legal.norms.filter(n=>(finding.legalSources||[]).some(s=>s.normId===n.id))}:null,clauses});
         audit(db,user.id,analysis.contract_id,'Запрошена формулировка правки',`${finding.rule}: ${finding.title}`);

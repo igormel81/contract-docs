@@ -61,6 +61,12 @@ test('successful generate() strips length constraints from the outbound schema b
   assert.equal(schema.properties.ok.maxLength, 15000);
 });
 
+test('every analysis stage, including qualification, is accepted', async t => {
+  const { config } = await fixture(t);
+  const provider = new AnthropicProvider(config);
+  for (const stage of ['qualification', 'primary', 'review', 'proposal']) assert.deepEqual((await provider.generate(input({ stage }))).json, { ok: 'true' });
+});
+
 test('stop_reason other than end_turn is rejected as incomplete, never accepted as success', async t => {
   const { config } = await fixture(t, ({ req, send }) => req.url === '/v1/messages' && (send(response({ stop_reason: 'max_tokens' })), true));
   await assert.rejects(new AnthropicProvider(config).generate(input()), code('incomplete_response'));
