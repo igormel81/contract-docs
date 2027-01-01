@@ -1,6 +1,6 @@
 # Contract Docs — анализ договоров и управление рисками
 
-Веб-приложение для проверки договоров и приложений в PDF, DOC и DOCX: двухэтапный LLM-анализ с отдельным ревью, рекомендации по изменению условий, сравнение редакций и отслеживание договорных рисков со ссылками на исходные пункты. Текущая версия — пилот 0.3.8.
+Веб-приложение для проверки договоров и приложений в PDF, DOC и DOCX: двухэтапный LLM-анализ с отдельным ревью, рекомендации по изменению условий, сравнение редакций и отслеживание договорных рисков со ссылками на исходные пункты. Текущая версия — пилот 0.3.9.
 
 **Contract Docs** is a self-hosted contract review and risk management web application for Russian-language contracts. It supports PDF, DOC and DOCX, two-stage LLM analysis with a separate review, clause-level citations, amendment suggestions, document version comparison and risk mitigation tracking. Built with Node.js and SQLite, with a single runtime dependency (AJV). The analysis executor is chosen at startup through `DOCS_MODEL_PROVIDER`: `codex` (shared ChatGPT login, the mode running on the public pilot), `local` (an internal vLLM server — no subscription, no API key, outbound addresses restricted to private ranges), or a cloud vendor (`openai`, `deepseek`, `kimi`, `anthropic`). The local and cloud paths are covered by tests against synthetic servers; neither has been accepted against a real vLLM/GPU deployment. Designated reviewers can import, approve and activate signed legal packages. OCR remains a separate module.
 
@@ -73,6 +73,14 @@ LAW-01 не входит в покрытие: правило, которое п�
 Профиль подрядчика передаётся агенту тремя группами: подтверждённое реестром ФНС, заявленное самой компанией и неподтверждённое. Вывод, опирающийся на две последние группы, оформляется как запрос данных. Лицензии и ресурсы связанных юрлиц подрядчику не принадлежат.
 
 Фикстуры `test/rules/<ПРАВИЛО>.json` фиксируют, что каждое правило обязано найти и чего находить не должно. `npm test` проверяет только структуру и полноту набора; фактическое срабатывание проверяется вручную через `npm run rules:eval` на подключённом исполнителе — Codex, локальной модели или облачном вендоре, — поэтому обычные тесты остаются детерминированными и офлайн. Замеров точности на размеченном наборе русскоязычных договоров пока нет.
+
+## Протокол разногласий и интерактивный пример
+
+[Разбор договора Т-17](https://igoruan.ru/docs/demo/) доступен без аккаунта. Сравните условия оплаты, выберите ответ и скачайте [учебный протокол DOCX](https://igoruan.ru/docs/demo/protocol.docx). Это заранее подготовленный пример, выбор остаётся в браузере. Кнопка обсуждения пилота ведёт в Telegram без передачи документов и ответов.
+
+В кабинете дождитесь независимого ревью. В разделе «Анализ» откройте замечание, проверьте формулировку, выберите «В плане правок» и сохраните решение. В разовой проверке запросите формулировки у нужных замечаний. Нажмите «Протокол разногласий · DOCX», отметьте строки и скачайте файл до закрытия временной сессии.
+
+Сервер сверяет выбранные формулировки и цитаты с результатом и исходными блоками. Редактируемая таблица содержит ссылки на пункты, выдержки, предложения и пустой столбец для итоговой редакции. Если источник нельзя подтвердить, это указано в документе. Проверьте имена файлов, реквизиты, пропуски и формулировки перед отправкой. Выгрузка не запускает модель и не сохраняет копию документа на сервере.
 
 ## Разовая проверка
 

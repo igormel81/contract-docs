@@ -117,6 +117,19 @@ test('account isolation, uploads, immutable revisions, risks, CSRF and session r
   assert.match(drafted.data.proposal,/\[/,'Unknown parameters stay in brackets');
   assert.equal(run.review_result.findings[0].proposal,'','An on-demand proposal does not mutate the reviewed result');
   assert.ok((await request('/contracts/'+c,undefined,a.cookie)).data.history.some(e=>e.action==='Запрошена формулировка правки'));
+  const path='/analyses/'+run.id+'/protocol';
+  const decision={finding_id:'test-finding',text:'Заменить условие о месте работ'};
+  const protocol={items:[{id:decision.finding_id,text:decision.text}]};
+  assert.equal((await request(path,protocol,b.cookie)).status,404);
+  assert.equal((await request(path,protocol,a.cookie,'POST',{'X-Docs-Request':'0'})).status,403);
+  for(const status of ['draft','rejected','planned']){
+    assert.equal((await request('/analyses/'+run.id+'/recommendation',{...decision,status},a.cookie)).status,200);
+    if(status!=='planned')assert.equal((await request(path,protocol,a.cookie)).status,409);
+  }
+  const doc=await fetch(base+path,{method:'POST',headers:{Origin:origin,Cookie:a.cookie,'X-Docs-Request':'1','Content-Type':'application/json'},body:JSON.stringify(protocol)});
+  assert.equal(doc.status,200);assert.match(doc.headers.get('content-type'),/wordprocessingml/);
+  const xml=execFileSync('python3',['-c','import io,sys,zipfile;print(zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())).read("word/document.xml").decode())'],{input:Buffer.from(await doc.arrayBuffer())}).toString();
+  for(const snippet of ['п. 6.2',decision.text,'Заказчик А','Исполнитель А','Тестовый договор'])assert.ok(xml.includes(snippet),snippet);
   async function summary(analysisId,session,query=''){const response=await fetch(`${base}/analyses/${analysisId}/summary${query}`,{headers:{Origin:origin,Cookie:session}});return {status:response.status,text:await response.text()};}
   assert.equal((await summary(run.id,b.cookie)).status,404,'A summary follows contract access');
   assert.equal((await request('/contracts/'+c,{manager:'Мария, менеджер'},a.cookie,'PATCH')).status,200);

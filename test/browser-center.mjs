@@ -139,17 +139,42 @@ sys.stdout.buffer.write(b.getvalue())`,text]);await writeFile(join(root,name),by
     assert.equal(await page.$$eval('.promo-benefits li',els=>els.length),3);
     assert.ok(await page.$eval('.promo-benefits',el=>el.getBoundingClientRect().height>0));
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-    if(width===1440)assert.ok(await page.$eval('[data-form=auth]',el=>el.getBoundingClientRect().bottom<=innerHeight));
-    if(width===375){
-      await page.click('[data-action=auth-focus]');
-      assert.ok(await page.$eval('[name=login]',el=>el===document.activeElement&&el.getBoundingClientRect().top>=0&&el.getBoundingClientRect().bottom<=innerHeight));
+    await page.evaluate(()=>window.scrollTo(0,0));
+    await page.screenshot({path:join(screenshotDir,`landing-${width}.png`)});
+    await page.click('[data-answer="1"]');
+    assert.match(await page.$eval('#answer-title',el=>el.textContent),/может не начаться/);
+    assert.ok(await page.$eval('#answer-title',el=>el===document.activeElement));
+    assert.equal(await page.$eval('.demo-result a[download]',el=>el.pathname),'/docs/demo/protocol.docx');
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.screenshot({path:join(screenshotDir,`answer-${width}.png`)});
+    await page.click('[data-reset]');
+    assert.ok(await page.$eval('.demo-result',el=>el.hidden));
+    await page.click('[data-action=auth-focus]');
+    assert.ok(await page.$eval('[data-form=auth]',el=>el.getBoundingClientRect().bottom<=innerHeight));
+    assert.ok(await page.$eval('[name=login]',el=>el===document.activeElement&&el.getBoundingClientRect().top>=0&&el.getBoundingClientRect().bottom<=innerHeight));
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('dialog:not([open])');
+  }
+  async function checkProtocol(mode){
+    await page.click(`[data-action=protocol][data-value="${mode}"]`);
+    assert.ok(await page.$eval('.protocol-dialog [type=submit]',el=>el.disabled));
+    await page.click('.protocol-choice input');
+    assert.ok(await page.$eval('.protocol-dialog [type=submit]',el=>!el.disabled));
+    for(const width of [375,768,1440]){
+      await page.setViewport({width,height:900});
+      assert.ok(await page.$eval('.protocol-dialog',el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=innerWidth));
+      await page.screenshot({path:join(screenshotDir,`protocol-${mode}-${width}.png`)});
     }
-    await page.focus('[name=login]');
-    assert.ok(await page.$eval('[name=login]',el=>el===document.activeElement));
+    const ready=page.waitForResponse(r=>r.url().endsWith('/protocol'));
+    await page.click('.protocol-dialog [type=submit]');
+    const response=await ready;assert.equal(response.status(),200);
+    assert.match(response.headers()['content-disposition'],/protocol\.docx/);
+    await page.waitForSelector('.protocol-dialog',{hidden:true});
   }
   await page.setViewport({width:1440,height:900});
   await assertNeutralInterface();
-  assert.equal(await page.$eval('meta[name=description]',el=>el.content),'Внутреннее рабочее место для договоров, редакций и рисков.');
+  assert.match(await page.$eval('meta[name=description]',el=>el.content),/протокол разногласий/);
+  await page.click('[data-action=auth-focus]');
   await page.click('[data-action=auth-mode]');await page.type('[name=login]','owner');await page.type('[name=password]','synthetic-ui-password');await page.click('[data-form=auth] [type=submit]');
   await page.waitForSelector('[data-action=quick-open]');
   await page.waitForSelector('.start-view [data-action=new-organization]');
@@ -207,6 +232,7 @@ sys.stdout.buffer.write(b.getvalue())`,text]);await writeFile(join(root,name),by
   await page.click('section.panel [data-action=quick-propose]');
   await page.waitForSelector('section.panel [data-quick-draft]',{visible:true});
   assert.match(await page.$eval('[data-quick-draft]',el=>el.textContent),/\[/);
+  await checkProtocol('quick');
   await page.click('section.panel [data-action=quick-source]');
   await page.waitForSelector('aside .source-block.highlight');
   assert.ok(await page.$('section.panel .analysis-result'));
@@ -315,8 +341,15 @@ sys.stdout.buffer.write(b.getvalue())`,text]);await writeFile(join(root,name),by
   await page.click('[data-action=tab][data-value=analysis]');
   await page.waitForSelector('section.panel .analysis-result');
   assert.equal(await page.$eval('[data-form=recommendation] textarea',el=>el.value),'Уточнить оплату по п. 6.2');
+  await page.click('[data-action=protocol][data-value=stored]');
+  assert.equal(await page.$$('.protocol-choice').then(choices=>choices.length),0);
+  assert.match(await page.$eval('.protocol-dialog',el=>el.textContent),/несохранёнными/);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.protocol-dialog',{hidden:true});
   await page.click('[data-form=recommendation] [type=submit]');
   await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('Решение сохранено'));
+  await page.waitForFunction(()=>document.querySelector('.finding-heading small')?.textContent==='В плане правок');
+  await checkProtocol('stored');
   await page.click('[data-action=finding-filter][data-value=unresolved]');
   assert.equal(await page.$$eval('section.panel .finding',els=>els.length),0,'Saved planned decisions leave the unresolved filter');
   assert.equal(await page.$eval('[data-action=finding-filter][data-value=unresolved]',el=>el.getAttribute('aria-pressed')),'true');

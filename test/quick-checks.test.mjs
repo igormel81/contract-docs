@@ -25,7 +25,7 @@ async function fixture(t,quickOptions={}){
   t.after(async()=>{await app.close();await rm(root,{recursive:true,force:true});});
   async function request(path,data,cookie='',headers={}){
     const res=await fetch(base+path,{method:data===undefined?'GET':'POST',headers:{Origin:options.origin,'X-Docs-Request':'1','Content-Type':'application/json',Cookie:cookie,...headers},body:data===undefined?undefined:JSON.stringify(data)});
-    return{status:res.status,data:await res.json(),cookie:res.headers.get('set-cookie')?.split(';')[0]};
+    return{status:res.status,data:res.headers.get('content-type').includes('wordprocessingml')?Buffer.from(await res.arrayBuffer()):await res.json(),cookie:res.headers.get('set-cookie')?.split(';')[0]};
   }
   const a=await request('/register',{login:'owner',password:'synthetic-owner-password'}),b=await request('/register',{login:'member',password:'synthetic-member-password'});
   assert.equal(a.status,200);assert.equal(b.status,200);
@@ -64,8 +64,14 @@ test('one-off package: batch dedup, two stages, citations and export without dur
   const draftPath='/quick-checks/'+key+'/proposal',input={finding_id:packet.review_result.findings[0].id};
   assert.equal((await request(draftPath,input,b.cookie)).status,404);
   assert.equal((await request(draftPath,{finding_id:'absent'},a.cookie)).status,404);
+  const protocol='/quick-checks/'+key+'/protocol',selection={items:[{id:input.finding_id,text:'Не подтверждено'}]};
+  assert.equal((await request(protocol,selection,b.cookie)).status,404);
+  assert.equal((await request(protocol,selection,a.cookie)).status,409);
   const draft=await request(draftPath,input,a.cookie);
   assert.equal(draft.status,200);assert.ok(draft.data.proposal);
+  selection.items[0].text=draft.data.proposal;
+  const word=await request(protocol,selection,a.cookie);
+  assert.equal(word.status,200);assert.equal(word.data.readUInt32LE(),0x04034b50);
   const exported=await request('/quick-checks/'+key+'/export',undefined,a.cookie);assert.equal(exported.status,200);
   const report=textReport(exported.data,'Синтетический исполнитель');assert.match(report,/Ревью завершено/);assert.ok(report.includes(marker));assert.match(report,/Источник: fixture.docx/);
   assert.equal(exported.data.review_result.findings[0].proposal,'','draft is separate from review');
@@ -85,6 +91,7 @@ test('review failure retains temporary primary result, retry and TTL destroy all
   await f.upload(key,document('FAIL_REVIEW Временный договор на разработку.'));
   await f.request('/quick-checks/'+key+'/analyze',{},f.a.cookie);await f.app.runner.tick();
   const first=(await f.request('/quick-checks/'+key,undefined,f.a.cookie)).data;assert.equal(first.status,'error');assert.ok(first.primary_result);assert.equal(first.review_result,null);
+  assert.equal((await f.request('/quick-checks/'+key+'/protocol',{items:[]},f.a.cookie)).status,409);
   assert.match(textReport(first,'Синтетический исполнитель'),/РЕВЬЮ НЕ ЗАВЕРШЕНО/);
   assert.equal((await f.request('/quick-checks/'+key+'/analyze',{},f.a.cookie)).status,202);await f.app.runner.tick();
   assert.equal((await f.request('/quick-checks/'+key,undefined,f.a.cookie)).data.primary_result.execution.session,first.primary_result.execution.session);

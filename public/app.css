@@ -89,46 +89,6 @@ details>summary{cursor:pointer;padding-block:5px;min-height:32px}
 .organization-form :is(button,summary){min-block-size:44px}
 .organization-form :is(p,a){overflow-wrap:anywhere}
 
-/* Public introduction */
-.login-page{grid-template-columns:minmax(0,1.35fr) minmax(355px,1fr);overflow:auto}
-.login-story{padding:clamp(28px,4vw,70px);gap:24px;min-width:0;background:linear-gradient(145deg,#e1ede5,#f5f5ee)}
-.login-story>*{width:100%;max-width:670px;margin-inline:auto}
-.login-story h1{font-size:clamp(31px,3.55vw,56px);max-width:none;line-height:1.08;letter-spacing:-.043em;color:#183d30}
-.promo-header{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.promo-signin{display:none}
-.promo-intro{display:grid;gap:14px}
-.login-story .promo-audience{max-width:60ch;line-height:1.55}
-.clause-example{margin-block:0;padding:20px 24px;border:1px solid #cedbd1;border-radius:12px;background:white;box-shadow:0 6px 20px #223a290a}
-.clause-example figcaption{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;color:var(--accent);font-weight:650;font-size:13px}
-.clause-example figcaption span{color:var(--muted);font-weight:400}
-.clause-example blockquote{margin:14px 0 18px;font:clamp(19px,1.55vw,24px)/1.4 Georgia,serif}
-.clause-example mark{background:#ffedb9;color:inherit}
-.clause-example div{border-left:3px solid var(--accent);padding-left:14px}
-.clause-example div p,.login-story .promo-foot p{max-width:none;font-size:14px;margin-top:4px}
-.promo-benefits{list-style:none;margin:0 auto;padding:0;display:grid;gap:10px}
-.promo-benefits li{display:grid;gap:1px}
-.promo-benefits span{font-size:14px;color:var(--muted)}
-.promo-foot{border-top:1px solid #bdcfc2;padding-top:12px}
-.login-story .promo-disclaimer{font-size:13px}
-.promo-foot .row{margin-top:8px;gap:16px}
-.login-box{min-width:0;grid-template-columns:minmax(0,370px)}
-.login-box .form{width:100%;max-width:370px}
-.login-box :is(button,input){min-height:44px}
-@media(max-width:1000px){
-  .login-page{grid-template-columns:minmax(0,1fr) minmax(320px,.85fr)}
-  .login-story,.login-box{padding:24px;gap:20px}
-  .clause-example{padding:16px}
-}
-@media(max-width:740px){
-  .promo-signin{display:inline-flex;align-items:center;min-height:44px;white-space:nowrap;color:var(--accent);text-decoration:underline;text-underline-offset:3px}
-  .promo-header .brand{font-size:14px;gap:8px}
-  .login-page{grid-template-columns:minmax(0,1fr)}
-  .login-story{padding:24px 20px}
-  .login-story h1{font-size:clamp(26px,7.3vw,34px)}
-  .login-story .promo-audience{font-size:15px}
-  .login-box{padding:32px 22px}
-}
-
 /* Shared controls: compact with a mouse, generous on phones and touch tablets. */
 :root{--control-font:14px;--control-height:38px;--control-pad:8px 10px;--control-gap:8px;--icon-size:20px;--menu-shadow:0 8px 24px #24282124}
 :is(button,.compact-action,.tabs button,.nav button,.context select,.queue-row select,.finding .source-link){font-size:var(--control-font);min-height:var(--control-height)}
@@ -333,3 +293,13 @@ summary,.clause-comparison>summary{font-size:var(--control-font)}
   .main .single-panel:has(.content[data-screen=settings],.content[data-screen=organizations]){display:block}
   .main .single-panel .content:is([data-screen=settings],[data-screen=organizations]){max-height:none;overflow:visible}
 }
+
+.protocol-dialog,.auth-dialog{border:1px solid var(--line);border-radius:14px;padding:clamp(18px,3vw,30px);color:var(--ink);width:min(640px,94vw);max-height:90dvh;overscroll-behavior:contain}
+.protocol-dialog::backdrop,.auth-dialog::backdrop{background:#10241dc2}
+.protocol-dialog button,.auth-dialog button,.auth-dialog input{min-height:44px}
+.protocol-dialog .protocol-choice{display:grid;grid-template-columns:22px minmax(0,1fr);align-items:start;gap:12px;padding:14px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+.protocol-choice:has(:checked){background:var(--accent-bg);border-color:var(--accent)}
+.protocol-choice input[type=checkbox]{width:20px;height:20px;margin:2px 0;min-height:0}
+.protocol-choice span{white-space:pre-wrap;overflow-wrap:anywhere;font-weight:400}
+.protocol-choice :is(strong,small){display:block;margin-bottom:6px}
+.protocol-dialog [type=submit]{position:sticky;bottom:0}

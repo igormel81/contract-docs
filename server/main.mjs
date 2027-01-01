@@ -15,6 +15,8 @@ import { OpenAICompatibleProvider } from './model-providers/openai-compatible.mj
 import { AnthropicProvider } from './model-providers/anthropic.mjs';
 import { Organizations, validInn } from './organizations.mjs';
 import { QuickChecks } from './quick-checks.mjs';
+import { landingView } from '../public/landing.js';
+import { makeProtocol, sendProtocol } from './protocol.mjs';
 import { sourceRecord, resultSources } from './sources.mjs';
 import { findingKey } from '../public/document-ui.js';
 import { summaryText } from '../public/summary.js';
@@ -226,7 +228,28 @@ export async function createApp(options = {}) {
       return send(res, 200, { status: 'ok', version: VERSION, registration, provider: caps.provider, external: caps.external });
     }
     if (await servePublication(req,res,path,root)) return;
-    const publicFiles = { '/docs/legal-packages-ui.js':['legal-packages-ui.js','text/javascript'], '/docs/logo.svg':['logo.svg','image/svg+xml'], '/docs/organizations.js':['organizations.js','text/javascript'], '/docs/': ['index.html','text/html'], '/docs/app.js': ['app.js','text/javascript'], '/docs/quick.js': ['quick.js','text/javascript'], '/docs/document-ui.js': ['document-ui.js','text/javascript'], '/docs/summary.js': ['summary.js','text/javascript'], '/docs/app.css': ['app.css','text/css'] };
+    if(req.method==='GET'&&path==='/docs/demo/'){
+      const {provider,external}=runner.capabilities();
+      const processing=provider==='codex'?'В рабочем кабинете текст передаётся в Codex.':external
+        ?'В рабочем кабинете текст передаётся внешнему провайдеру.':'В рабочем кабинете обработка выполняется внутри контура установки.';
+      const disclosure='Учебный пример работает в браузере. '+processing;
+      const page=`<!doctype html><html lang="ru"><head><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Проверка договора и приложений — протокол разногласий в Word</title>
+        <meta name="description" content="Сравните сроки оплаты в договоре и приложении, проверьте спорные пункты и скачайте пример протокола разногласий в DOCX.">
+        <link rel="icon" href="/docs/logo.svg" type="image/svg+xml">
+        <link rel="stylesheet" href="/docs/app.css"><link rel="stylesheet" href="/docs/landing.css">
+        <script type="module" src="/docs/landing.js"></script></head>
+        <body><a class="skip" href="#main">К примеру</a>${landingView(disclosure,true)}</body></html>`;
+      res.removeHeader('X-Robots-Tag');
+      res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
+      return res.end(page);
+    }
+    if(req.method==='GET'&&path==='/docs/demo/protocol.docx')return sendProtocol(res);
+    const publicFiles = {
+      '/docs/landing.js':['landing.js','text/javascript'], '/docs/landing.css':['landing.css','text/css'],
+      '/docs/example.js':['example.js','text/javascript'], '/docs/protocol.js':['protocol.js','text/javascript'],
+      '/docs/legal-packages-ui.js':['legal-packages-ui.js','text/javascript'], '/docs/logo.svg':['logo.svg','image/svg+xml'], '/docs/organizations.js':['organizations.js','text/javascript'], '/docs/': ['index.html','text/html'], '/docs/app.js': ['app.js','text/javascript'], '/docs/quick.js': ['quick.js','text/javascript'], '/docs/document-ui.js': ['document-ui.js','text/javascript'], '/docs/summary.js': ['summary.js','text/javascript'], '/docs/app.css': ['app.css','text/css'] };
     if (req.method === 'GET' && publicFiles[path]) {
       const [name, type] = publicFiles[path]; const content = await readFile(join(root, 'public', name));
       res.writeHead(200, { 'Content-Type': `${type}; charset=utf-8` }); return res.end(content);
@@ -361,7 +384,7 @@ export async function createApp(options = {}) {
         const input=await jsonBody(req);return send(res,201,quick.create(user.id,input.contractor));
       }
     }
-    const quickMatch=path.match(/^\/docs\/api\/quick-checks\/([\w-]+)(?:\/(files|analyze|discard|export|proposal))?(?:\/([\w-]+)\/(remove))?$/);
+    const quickMatch=path.match(/^\/docs\/api\/quick-checks\/([\w-]+)(?:\/(files|analyze|discard|export|protocol|proposal))?(?:\/([\w-]+)\/(remove))?$/);
     if (quickMatch) {
       const packet=quick.own(quickMatch[1],user.id),action=quickMatch[2];
       if (!action&&req.method==='GET')return send(res,200,quick.view(packet));
@@ -371,6 +394,16 @@ export async function createApp(options = {}) {
       }
       if(action==='analyze'&&req.method==='POST'){
         limit(db,`analyses:${user.id}`,10,3600000);return send(res,202,await quick.start(packet));
+      }
+      if(action==='protocol'&&req.method==='POST'){
+        const input=await jsonBody(req);
+        quick.own(packet.id,user.id); // The temporary session may have expired during upload.
+        return sendProtocol(res,makeProtocol({
+          status:packet.status,review:packet.review,items:input?.items,
+          documents:packet.files.map(f=>({id:f.id,name:f.name,blocks:f.extraction.blocks})),
+          wording:f=>packet.proposals.get(f.id)?.proposal||f.proposal,
+          meta:{title:packet.files.length===1?packet.files[0].name:'К договору № ______________ от ______________',contractor:packet.profile.name}
+        }));
       }
       if(action==='proposal'&&req.method==='POST'){
         const input=await jsonBody(req);
@@ -544,7 +577,7 @@ export async function createApp(options = {}) {
         try{const result=await extract(join(dir,'files',f.id),f.ext,sandbox);if(match[2]==='structure'&&result.status!=='ready')throw new HttpError(422,'Не удалось обновить структуру. Прежний текст и анализы сохранены.');db.prepare('UPDATE files SET status=?,extraction=? WHERE id=?').run(result.status,JSON.stringify(result.extraction),f.id); return send(res,200,result);} finally{uploading--;}
       }
     }
-    match=path.match(/^\/docs\/api\/analyses\/([\w-]+)\/(retry|cancel|recommendation|export|documents|summary|proposal)$/);
+    match=path.match(/^\/docs\/api\/analyses\/([\w-]+)\/(retry|cancel|recommendation|export|documents|summary|protocol|proposal)$/);
     if(match){
       const analysis=owned('analyses',match[1],user.id); const action=match[2];
       if(action==='documents'&&req.method==='GET')return send(res,200,parse(analysis.snapshot).documents);
@@ -552,6 +585,20 @@ export async function createApp(options = {}) {
         const edited=db.prepare('SELECT * FROM recommendations WHERE analysis_id=?').all(analysis.id);
         audit(db,user.id,analysis.contract_id,'Выгружен результат анализа (JSON)',analysis.id);
         res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Content-Disposition':'attachment; filename="contract-analysis.json"'}); return res.end(JSON.stringify({...analysisView(analysis),recommendations:edited},null,2));
+      }
+      if(action==='protocol'&&req.method==='POST'){
+        const input=await jsonBody(req);
+        const card=owned('contracts',analysis.contract_id,user.id);
+        const snapshot=parse(analysis.snapshot);
+        const planned=new Map(db.prepare("SELECT finding_id,text FROM recommendations WHERE analysis_id=? AND status='planned'").all(analysis.id).map(r=>[r.finding_id,r.text]));
+        const bytes=makeProtocol({
+          status:analysis.status,review:parse(analysis.review_result),items:input?.items,
+          documents:snapshot.documents,wording:f=>planned.get(f.id),
+          meta:{title:card.title,contractor:snapshot.profile?.name,revision:revision(analysis.revision_id,card.id).number,
+            customer:card.customer_id?owned('customers',card.customer_id,user.id).name:null}
+        });
+        audit(db,user.id,card.id,'Выгружен проект протокола разногласий (DOCX)',analysis.id);
+        return sendProtocol(res,bytes);
       }
       if(action==='summary'&&req.method==='GET'){
         const stored=parse(analysis.review_result||analysis.primary_result);
