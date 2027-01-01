@@ -15,7 +15,7 @@ import { OpenAICompatibleProvider } from './model-providers/openai-compatible.mj
 import { AnthropicProvider } from './model-providers/anthropic.mjs';
 import { Organizations, validInn } from './organizations.mjs';
 import { QuickChecks } from './quick-checks.mjs';
-import { landingView } from '../public/landing.js';
+import { serveMarketing } from './marketing.mjs';
 import { makeProtocol, sendProtocol } from './protocol.mjs';
 import { sourceRecord, resultSources } from './sources.mjs';
 import { findingKey } from '../public/document-ui.js';
@@ -228,23 +228,7 @@ export async function createApp(options = {}) {
       return send(res, 200, { status: 'ok', version: VERSION, registration, provider: caps.provider, external: caps.external });
     }
     if (await servePublication(req,res,path,root)) return;
-    if(req.method==='GET'&&path==='/docs/demo/'){
-      const {provider,external}=runner.capabilities();
-      const processing=provider==='codex'?'В рабочем кабинете текст передаётся в Codex.':external
-        ?'В рабочем кабинете текст передаётся внешнему провайдеру.':'В рабочем кабинете обработка выполняется внутри контура установки.';
-      const disclosure='Учебный пример работает в браузере. '+processing;
-      const page=`<!doctype html><html lang="ru"><head><meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>Проверка договора и приложений — протокол разногласий в Word</title>
-        <meta name="description" content="Сравните сроки оплаты в договоре и приложении, проверьте спорные пункты и скачайте пример протокола разногласий в DOCX.">
-        <link rel="icon" href="/docs/logo.svg" type="image/svg+xml">
-        <link rel="stylesheet" href="/docs/app.css"><link rel="stylesheet" href="/docs/landing.css">
-        <script type="module" src="/docs/landing.js"></script></head>
-        <body><a class="skip" href="#main">К примеру</a>${landingView(disclosure,true)}</body></html>`;
-      res.removeHeader('X-Robots-Tag');
-      res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
-      return res.end(page);
-    }
+    if(serveMarketing(req,res,url,origin,runner))return;
     if(req.method==='GET'&&path==='/docs/demo/protocol.docx')return sendProtocol(res);
     const publicFiles = {
       '/docs/landing.js':['landing.js','text/javascript'], '/docs/landing.css':['landing.css','text/css'],

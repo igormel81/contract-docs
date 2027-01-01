@@ -110,6 +110,20 @@ sys.stdout.buffer.write(b.getvalue())`,text]);await writeFile(join(root,name),by
     });
     assert.doesNotMatch(copy,/Кастис|Модеус|ООО «ЗИС»/i);
   }
+  await page.goto('http://127.0.0.1:3119/docs/demo',{waitUntil:'networkidle0'});
+  assert.equal(new URL(page.url()).pathname,'/docs/demo/');
+  await page.click('.guide-link');
+  await page.waitForSelector('.guide-intro');
+  for(const width of [1440,768,375]){
+    await page.setViewport({width,height:900});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    assert.match(await page.$eval('h1',el=>el.textContent),/Протокол разногласий к договору/);
+    assert.equal(await page.$$eval('.guide-paper blockquote',els=>els.length),4);
+    assert.equal(await page.$eval('.guide-intro [download]',el=>el.pathname),'/docs/demo/protocol.docx');
+    await page.screenshot({path:join(screenshotDir,`guide-${width}.png`),fullPage:true});
+  }
+  await page.click('.guide-intro a[href="/docs/demo/"]');
+  await page.waitForSelector('#promo-title');
   await page.goto('http://127.0.0.1:3119/docs/',{waitUntil:'networkidle0'});
   async function assertRepositoryLink(surface){
     await page.waitForFunction(()=>{const image=document.querySelector('.brand img.mark');return image?.complete&&image.naturalWidth>0;});

@@ -66,3 +66,41 @@ test('documents are public while application data and arbitrary source paths sta
     assert.match(architecture,/huggingface\.co\/Qwen\/Qwen3\.5-27B/);
   }finally{await app.close();await rm(dir,{recursive:true,force:true});}
 });
+
+test('SEO publishes only the two canonical public pages and preserves the private perimeter',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'docs-seo-'));
+  const origin='http://127.0.0.1:3107';
+  const app=await createApp({dir:join(dir,'data'),runtime:join(dir,'runtime'),origin,sandbox:false,autoTick:false});
+  await new Promise(resolve=>app.server.listen(0,'127.0.0.1',resolve));
+  const base=`http://127.0.0.1:${app.server.address().port}`;
+  try{
+    const urls=['/docs/demo/','/docs/protokol-raznoglasiy/'];
+    const map=await fetch(base+'/docs/sitemap.xml');
+    assert.equal(map.status,200);
+    assert.match(map.headers.get('content-type'),/^application\/xml/);
+    const xml=await map.text();
+    assert.deepEqual([...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map(m=>m[1]),urls.map(path=>origin+path));
+    const titles=new Set();
+    for(const path of urls){
+      const response=await fetch(base+path+'?utm_source=check',{headers:{'X-Forwarded-Host':'other.example'}});
+      const html=await response.text();
+      assert.equal(response.status,200);
+      assert.equal(response.headers.get('x-robots-tag'),null);
+      assert.doesNotMatch(html,/noindex|other\.example|utm_source|data-form="auth"/);
+      assert.equal(html.match(/<h1\b/g).length,1);
+      assert.ok(html.includes(`<link rel="canonical" href="${origin+path}">`));
+      assert.ok(html.includes(`property="og:url" content="${origin+path}"`));
+      assert.match(html,/<meta name="description" content="[^"]{70,180}"/);
+      assert.ok(html.includes(`href="${urls.find(u=>u!==path)}"`));
+      assert.ok(html.includes('href="/docs/demo/protocol.docx"'));
+      titles.add(html.match(/<title>(.+?)<\/title>/)[1]);
+      const redirect=await fetch(base+path.slice(0,-1)+'?ref=test',{redirect:'manual'});
+      assert.equal(redirect.status,308);assert.equal(redirect.headers.get('location'),path+'?ref=test');
+      assert.equal((await fetch(base+path,{method:'HEAD'})).status,200);
+      assert.equal((await fetch(base+path,{method:'POST'})).status,404);
+    }
+    assert.equal(titles.size,2);
+    for(const path of ['/docs/','/docs/api/me','/docs/demo/protocol.docx','/docs/local-installation/','/docs/demo/unknown'])
+      assert.match((await fetch(base+path)).headers.get('x-robots-tag'),/noindex/);
+  }finally{await app.close();await rm(dir,{recursive:true,force:true});}
+});

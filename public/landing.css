@@ -136,3 +136,20 @@
   .word-sheet>div{font-size:15px}
   .landing footer>div a{font-size:14px}
 }
+
+.landing #promo-title{margin-top:0}
+#promo-title .overline{font-family:system-ui,sans-serif;margin-bottom:clamp(18px,2vw,28px)}
+.landing .guide-link{display:flex;width:fit-content;margin-top:8px;text-decoration:underline;text-underline-offset:4px}
+.guide .landing-width{max-width:1080px}
+.guide-intro,.guide-content,.guide-proposal{padding-block:clamp(36px,6vw,78px);border-bottom:1px solid var(--rule)}
+.guide h1{font-size:clamp(38px,6.1vw,80px);max-width:22ch;line-height:1.04}
+.guide main p{max-width:68ch;font-size:clamp(16px,1.5vw,20px)}
+.guide-intro small{display:block;color:var(--soft);font-size:14px;margin-top:12px}
+.guide-content{display:grid;grid-template-columns:1fr 1.12fr;gap:6%;align-items:start}
+.guide-content ol{padding-left:22px;max-width:62ch}
+.guide-content li{margin-top:24px;padding-left:6px;line-height:1.65}
+.guide-content li::marker{font-weight:bold;color:#315d48}
+.guide-paper{background:white;border:1px solid var(--rule);padding:clamp(18px,3vw,34px);border-radius:8px}
+.guide-paper h2{font-size:32px}
+.guide-proposal blockquote{margin:28px 0;white-space:pre-line;padding:clamp(18px,3vw,36px);background:#e5eee7;font:clamp(19px,2vw,25px)/1.5 Georgia,serif;border-left:4px solid #347058}
+@media(max-width:900px){.guide-content{grid-template-columns:minmax(0,1fr);gap:20px}.guide .landing-width{max-width:680px}}

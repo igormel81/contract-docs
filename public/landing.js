@@ -2,10 +2,10 @@ import { example } from './example.js';
 
 const arrow='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>';
 const download='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>';
-const telegram=`<a class="pilot-link" href="https://t.me/igoruan" target="_blank" rel="noopener noreferrer">Обсудить пилот в Telegram ${arrow}</a>`;
-const sample=`<a class="sample-link" href="/docs/demo/protocol.docx" download>${download} Скачать образец DOCX</a>`;
+export const telegram=`<a class="pilot-link" href="https://t.me/igoruan" target="_blank" rel="noopener noreferrer">Обсудить пилот в Telegram ${arrow}</a>`;
+export const sample=`<a class="sample-link" href="/docs/demo/protocol.docx" download>${download} Скачать образец DOCX</a>`;
 
-function clause(index) {
+export function clause(index) {
   const [file,ref,quote,highlight]=example.clauses[index];
   return `<div class="paper-clause"><div><strong>${file}</strong><span>${ref}</span></div>
     <blockquote>${quote.replace(highlight,`<mark>${highlight}</mark>`)}</blockquote></div>`;
@@ -21,9 +21,8 @@ export function landingView(disclosure,standalone=false){
     <main id="main">
       <section class="landing-hero landing-width" aria-labelledby="promo-title">
         <div class="hero-copy">
-          <div class="overline">Проверка договоров для ИТ-подрядчиков</div>
-          <h1 id="promo-title">Когда вам <br>заплатят<br><em>900 000 ₽?</em></h1>
-          <p>В договоре на разработку — 10 рабочих дней. В приложении — 45 календарных. Сервис сверит условия, покажет спорные пункты и предложит правку для переговоров.</p>
+          <h1 id="promo-title"><span class="overline">Проверка договоров для ИТ-подрядчиков</span>Когда вам <br>заплатят<br><em>900 000 ₽?</em></h1>
+          <p>В договоре на разработку — 10 рабочих дней. В приложении — 45 календарных. ИИ сверит условия и покажет спорные пункты. Вы сможете выбрать правки для переговоров.</p>
           <div class="hero-actions"><button class="landing-button" type="button" data-answer="show">Показать разбор ${arrow}</button>${telegram}</div>
           <small>Учебный пример без регистрации и загрузки файлов</small>
         </div>
@@ -60,7 +59,7 @@ export function landingView(disclosure,standalone=false){
       </div></section>
       <section id="word" class="word-preview landing-width">
         <div><div class="overline">Редактируемый Word</div><h2>Протокол разногласий</h2>
-          <p>По каждому замечанию рядом стоят исходная цитата и ваша редакция. В последнем столбце можно зафиксировать, о чём договорились стороны.</p>${sample}</div>
+          <p>По каждому замечанию рядом стоят исходная цитата и ваша редакция. В последнем столбце можно зафиксировать, о чём договорились стороны.</p>${sample}<a class="guide-link" href="/docs/protokol-raznoglasiy/">Как заполнить протокол разногласий</a></div>
         <div class="word-sheet"><div>Протокол разногласий<span>№ Т-17</span></div>
           <table><caption>Фрагмент учебного примера</caption><thead><tr><th>Пункт</th><th>Цитата</th><th>Предложение</th></tr></thead>
           <tbody><tr><td>Прил. № 1<br>п. 3.1</td><td>…в течение 45 календарных дней…</td><td>…в течение десяти рабочих дней с даты приёмки…</td></tr>
