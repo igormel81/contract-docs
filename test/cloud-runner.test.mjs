@@ -27,24 +27,24 @@ function fakeProvider(capture) {
       }
       const fields = ['subject','result','term','price','payment','location','acceptance','dependencies','special'];
       const document = data.documents[0], block = document.blocks[0];
-      const passport = fields.map(key => ({ key, title: key, value: 'Не найдено', status: 'missing', sources: [] }));
-      passport[0] = { ...passport[0], value: block.text, status: 'extracted', sources: [{ fileId: document.id, blockId: block.id, quote: block.text }] };
+      const passport = Object.fromEntries(fields.map(key => [key,{ title: key, value: 'Не найдено', status: 'missing', sources: [] }]));
+      passport.subject = { ...passport.subject, value: block.text, status: 'extracted', sources: [{ fileId: document.id, blockId: block.id, quote: block.text }] };
       const coverage = data.rules.filter(r => r.coverage !== false).map(r => ({ rule: r.id, status: 'needs_data', note: 'Тест' }));
       const limitations = ['Тестовая модель, не настоящий анализ'];
-      const qualifications = [{ type: 'works', sources: passport[0].sources, confidence: 'high', note: 'Тестовая квалификация по предмету договора.', legalModules: [] }];
+      const qualifications = [{ type: 'works', sources: passport.subject.sources, confidence: 'high', note: 'Тестовая квалификация по предмету договора.', legalModules: [] }];
       let json;
       if (stage === 'qualification') {
         json = { qualifications };
       } else if (stage === 'review') {
         const findings = data.primaryResult.findings;
         json = { summary: 'Только тестовая сводка', passport, coverage, limitations, changes: ['Проверен тестовый результат'], qualifications,
-          verdicts: findings.map(f => ({ id: f.id, verdict: 'confirmed', reason: 'Цитата и пункт совпали с исходником.', title: '', description: '', severity: '', legalType: '', proposal: '', sources: [], legalSources: [] })),
+          verdicts: findings.map(f => ({ id: f.id, verdict: 'confirmed', reason: 'Цитата и пункт совпали с исходником.', title: '', description: '', severity: '', legalType: '', sources: [], legalSources: [] })),
           added: [] };
       } else {
         json = { summary: 'Только тестовая сводка', qualifications, passport, coverage, limitations, changes: [],
           findings: [{ id: 'test-finding', rule: 'LOC-01', title: 'Тестовый риск места работ', severity: 'medium',
-            description: 'Искусственное замечание для проверки привязки к исходнику.', sources: passport[0].sources,
-            legalSources: [], legalType: 'not_applicable', proposal: 'Уточнить порядок согласования места выполнения работ.', review: 'primary' }] };
+            description: 'Искусственное замечание для проверки привязки к исходнику.', sources: passport.subject.sources,
+            legalSources: [], legalType: 'not_applicable', review: 'primary' }] };
       }
       return { json, finishReason: 'stop', usage: { inputTokens: 1, outputTokens: 1 }, durationMs: 1,
         model: identity.model, revisionsAttested: false, inputTokens: 1 };

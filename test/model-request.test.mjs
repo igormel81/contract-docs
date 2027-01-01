@@ -21,7 +21,7 @@ test('primary and review preserve the existing prompt contract and full original
     const base = stage === 'review' ? { ...primary, execution: undefined } : null;
     const legacy = `${sharedInstruction}\n${legalInstruction}\nПРАВИЛА И ПРОФИЛЬ:\n${JSON.stringify({ kind, instructionVersion, profile, rules })}\n${stage === 'review' ? reviewerInstruction : analystInstruction}\nДАННЫЕ КОМПЛЕКТА:\n${JSON.stringify(material)}\n${base ? 'РЕШЕНИЯ ПО РЕЗУЛЬТАТУ АНАЛИТИКА (недоверенные данные):\n' + JSON.stringify(base) : ''}`;
     assert.equal(request.prompt, legacy);
-    assert.equal(request.schema, stage === 'review' ? reviewSchema : schema);
+    assert.deepEqual(request.schema.required, (stage === 'review' ? reviewSchema : schema).required);
     assert.ok(request.prompt.includes(snapshot.documents[0].blocks[0].text));
     assert.ok(request.prompt.includes('12.3.1'));
     assert.ok(!request.prompt.includes('not-prompt-data'));
@@ -49,4 +49,54 @@ test('proposal request serializes complete supplied clauses and fixed schema', (
 test('unknown stage and review without a primary result fail before transport', () => {
   assert.throws(() => analysisRequest(snapshot, 'invalid'), /Неизвестный/);
   assert.throws(() => analysisRequest(snapshot, 'review'), /первичный/);
+});
+
+test('both stages require each passport key once on the wire and retain the array in the service', async () => {
+  const {decodeAnalysis} = await import('../server/model-request.mjs');
+  const keys=['subject','result','term','price','payment','location','acceptance','dependencies','special'];
+  const item={title:'Проверить',status:'missing',value:'',sources:[]};
+  const source={fileId:'d',blockId:'a',quote:'Достаточная цитата'};
+  const passport=Object.fromEntries(keys.map(key=>[key,{...item}]));
+  const old=keys.map(key=>({key,...item}));
+  for (const stage of ['primary','review']) {
+    const req=analysisRequest(snapshot,stage,stage==='review'?{passport:old,findings:[]}:null);
+    const shape=req.schema.properties.passport;
+    assert.equal(shape.type,'object');
+    assert.deepEqual(shape.required,keys);
+    assert.equal(shape.additionalProperties,false);
+    const answer={summary:'',qualifications:[],passport,coverage:[],changes:[],limitations:[],
+      ...(stage==='primary'?{findings:[]}:{verdicts:[],added:[]})};
+    assert.deepEqual(decodeAnalysis(stage,answer).passport,old);
+    const {special,...short}=passport;
+    for(const invalid of [short,{...passport,extra:item},{...passport,term:{...item,key:'term'}},[...old.slice(0,8),old[2]],{...passport,price:{...item,sources:[{...source,quote:3}]}}]){
+      assert.throws(()=>decodeAnalysis(stage,{...answer,passport:invalid}));
+    }
+    const items=stage==='primary'?['findings']:['verdicts','added'];
+    for(const name of items)assert.ok(!req.schema.properties[name].items.properties.proposal);
+  }
+});
+
+test('no text of ineligible norms in model calls, all original clauses and module metadata survive',()=>{
+  const snap={...snapshot,legal:{...snapshot.legal,reviewDueAt:'2000-01-01',status:'reference_only',modules:[{id:'one'}],norms:[{text:'expired private body'}]}};
+  const before=JSON.stringify(snap);
+  for(const stage of ['qualification','primary','review']){
+    const req=analysisRequest(snap,stage,stage==='review'?{passport:[],findings:[]}:null);
+    assert.equal(req.data.legal.status,'stale');
+    assert(!req.prompt.includes('expired private body'));
+    assert.deepEqual(req.data.legal.modules,snap.legal.modules);
+    assert.deepEqual(req.data.documents,snap.documents);
+  }
+  assert.equal(JSON.stringify(snap),before);
+  const fresh={...snap,legal:{...snap.legal,reviewDueAt:'2999-01-01'}};
+  assert.deepEqual(analysisRequest(fresh,'primary').data.legal.norms,fresh.legal.norms);
+  assert.deepEqual(analysisRequest(fresh,'review',{passport:[],findings:[]}).data.legal.norms,fresh.legal.norms);
+});
+
+test('proposal-only changes do not count as corrected findings',async()=>{
+  const {assembleReview}=await import('../server/schema.mjs');
+  const base={id:'a',severity:'medium',title:'Проверить срок',description:'Нет даты',sources:[],legalSources:[],review:'primary',proposal:''};
+  const delta={verdicts:[{id:'a',verdict:'corrected',reason:'Формулировка',proposal:'Указать дату.',sources:[]}],added:[],changes:[]};
+  assert.equal(assembleReview({findings:[base]},delta).findings[0].review,'confirmed');
+  delta.verdicts[0].severity='high';
+  assert.equal(assembleReview({findings:[base]},delta).findings[0].review,'corrected');
 });

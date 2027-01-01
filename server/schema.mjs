@@ -1,4 +1,5 @@
 import Ajv from 'ajv';
+import { isDeepStrictEqual } from 'node:util';
 import { validateLegalResult } from './legal.mjs';
 const string = { type: 'string', maxLength: 15000 };
 const obj = properties => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
@@ -40,9 +41,14 @@ export function assembleReview(primary, delta) {
     const base = byId.get(item.id);
     if (item.verdict === 'rejected') { changes.push(`Отклонено ревьюером: ${base.title}. ${item.reason}`); continue; }
     if (item.verdict === 'confirmed') { findings.push({ ...base, review: 'confirmed' }); continue; }
-    findings.push({ ...base, title: item.title || base.title, description: item.description || base.description,
+    const updated = { ...base, title: item.title || base.title, description: item.description || base.description,
       severity: item.severity || base.severity, legalType: item.legalType || base.legalType, proposal: item.proposal || base.proposal,
-      sources: item.sources.length ? item.sources : base.sources, legalSources: item.legalSources ?? base.legalSources ?? [], review: 'corrected' });
+      sources: item.sources.length ? item.sources : base.sources, legalSources: item.legalSources ?? base.legalSources ?? [], review: 'corrected' };
+    if (['title','description','severity','legalType','sources','legalSources'].every(key => isDeepStrictEqual(updated[key],base[key]))) {
+      findings.push({ ...updated, review:'confirmed' });
+      continue;
+    }
+    findings.push(updated);
     changes.push(`Исправлено ревьюером: ${item.title || base.title}. ${item.reason}`);
   }
   for (const item of delta.added) findings.push({ ...item, review: 'added' });

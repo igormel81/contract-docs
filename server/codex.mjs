@@ -8,7 +8,7 @@ import { lookupResult } from './organizations.mjs';
 import { now, audit } from './db.mjs';
 import { HttpError } from './security.mjs';
 import { resultSources } from './sources.mjs';
-import { analysisRequest, proposalRequest } from './model-request.mjs';
+import { analysisRequest, decodeAnalysis, proposalRequest } from './model-request.mjs';
 import { applyProgressEvent } from './progressive-analysis.mjs';
 
 const disabled = ['shell_tool','unified_exec','apps','plugins','remote_plugin','hooks','multi_agent','multi_agent_v2','browser_use','browser_use_external','computer_use','image_generation','view_image','workspace_dependencies','skill_search','code_mode_host','in_app_browser','in_app_local_automation','goals','sleep_tool'];
@@ -108,7 +108,8 @@ export class CodexRunner {
     }
     const lookup = stage === 'organization';
     const review = stage === 'review';
-    const { prompt, schema: outputSchema, base } = analysisRequest(snapshot, stage, primary, context.preliminaryQualifications);
+    const drafting = stage === 'proposal';
+    const { prompt, schema: outputSchema, base } = drafting ? proposalRequest(snapshot) : analysisRequest(snapshot, stage, primary, context.preliminaryQualifications);
     const schemaPath = join(cwd, 'schema.json'); await writeFile(schemaPath, JSON.stringify(outputSchema), { mode: 0o600 });
     const args = ['exec','--ignore-user-config','--ignore-rules','--ephemeral','--skip-git-repo-check','--sandbox','read-only','--json','--color','never','--output-schema',schemaPath,'-C',cwd,'-c','approval_policy="never"','-c','forced_login_method="chatgpt"','-c','cli_auth_credentials_store="file"','-c',lookup ? 'web_search="live"' : 'web_search="disabled"'];
     for (const feature of disabled.filter(f=>!lookup||f!=='code_mode_host')) args.push('--disable', feature);
@@ -126,7 +127,7 @@ export class CodexRunner {
       const child = spawn(this.binary, args, { cwd, env, stdio: ['pipe','pipe','pipe'] });
       this.active = { child, user, analysis };
       let output = '', errorText = '', exceeded = false, timedOut = false;
-      const timer = setTimeout(() => { timedOut = true; void stopChild(child); }, (lookup ? 3 : 12) * 60000); timer.unref();
+      const timer = setTimeout(() => { timedOut = true; void stopChild(child); }, (lookup || drafting ? 3 : 12) * 60000); timer.unref();
       child.stdout.setEncoding('utf8').on('data', chunk => { if(exceeded)return;output += chunk; if (output.length > 4 * 1024 * 1024) { exceeded = true; output = ''; void stopChild(child); } });
       child.stderr.setEncoding('utf8').on('data', chunk => { errorText = (errorText + chunk).slice(-10000); });
       child.stdin.on('error', () => {}); child.stdin.end(prompt);
@@ -142,9 +143,15 @@ export class CodexRunner {
           const answer = JSON.parse(messages.at(-1)?.item.text || '{}');
           if(lookup)context.onEventSummary?.(events.map(e=>({type:e.type,itemType:e.item?.type,keys:Object.keys(e),itemKeys:Object.keys(e.item||{}),warning:e.item?.type==='error'?String(e.item.message).slice(0,1200).replace(/(?:sk-|eyJ)[A-Za-z0-9_.-]+/g,'[redacted]'):undefined})));
           if (!alive() || epoch !== this.authEpoch || this.closing) throw new Error('Запрос отменён.');
+          if (drafting) {
+            if (typeof answer.proposal !== 'string' || !answer.proposal.trim() || answer.proposal.length>15000 ||
+                typeof answer.note !== 'string' || answer.note.length>15000) throw new HttpError(503,'Некорректная формулировка.');
+            return resolve({proposal:answer.proposal,note:answer.note});
+          }
           if(lookup)return resolve(lookupResult(answer,snapshot.inn,events));
           if (stage === 'qualification') return resolve(validateQualifications(answer, snapshot));
-          const result = resultSources(validateResult(review ? parseReview(base, answer) : answer, snapshot, stage),snapshot,context.temporary?null:analysis);
+          const decoded = decodeAnalysis(stage,answer);
+          const result = resultSources(validateResult(review ? parseReview(base, decoded) : decoded, snapshot, stage),snapshot,context.temporary?null:analysis);
           const session = events.find(e => e.type === 'thread.started')?.thread_id ?? null;
           const usage = events.find(e => e.type === 'turn.completed')?.usage ?? null;
           // Usage stays null when Codex does not report it: an absent number is not zero.
@@ -175,9 +182,15 @@ export class CodexRunner {
   }
   // One clause, one wording, on request. Kept out of the analysis queue: it is short,
   // it belongs to a person waiting at the screen, and it must never displace a run.
-  async proposal(request) {
+  async proposal(request, context = {}) {
     requireCodexSnapshot(request?.inference);
     if (this.busy || this.active || this.closing) throw new HttpError(409, 'Сейчас выполняется запрос Codex. Повторите, когда очередь освободится.');
+    if (request.temporary) {
+      if (!context.directory || !context.alive) throw new HttpError(409,'Нет временного рабочего места.');
+      this.busy=true;
+      try { return await this.execute(context.user,context.analysis,request,'proposal',null,{...context,temporary:true}); }
+      finally { this.busy=false; }
+    }
     this.busy=true;
     const cwd = join(this.dir, 'jobs', 'proposal-' + randomUUID());
     try {
@@ -284,12 +297,11 @@ export class CodexRunner {
         const reviewed = await this.execute(job.user_id, job.id, snapshot, 'review', primary);
         if (!stillActive()) return;
         if (progressive) {
-          const before = new Map(primary.findings.map(item => [item.id, item]));
           const after = new Map(reviewed.findings.map(item => [item.id, item]));
           const decisions = primary.findings.map(item => {
             const next = after.get(item.id);
             if (!next) return { id:item.id, verdict:'rejected', reason:'Отклонено ревьюером.' };
-            const changed = JSON.stringify({...item, review:undefined}) !== JSON.stringify({...next, review:undefined});
+            const changed = next.review === 'corrected';
             return { id:item.id, verdict:changed?'corrected':'confirmed', reason:changed?'Уточнено ревьюером.':'Подтверждено ревьюером.', ...(changed?{patch:next}:{}) };
           });
           phaseResult('review', { findings: reviewed.findings, decisions }, 'awaiting_finalization');

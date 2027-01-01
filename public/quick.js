@@ -8,8 +8,20 @@ export function textReport(packet, profileName) {
   for(const item of result.passport)lines.push(`${item.title}: ${item.value}`,...refs(item.sources),'');
   lines.push('ЗАМЕЧАНИЯ И РЕКОМЕНДАЦИИ');
   if(!result.findings.length)lines.push('Замечания не сформированы. Это не подтверждение отсутствия рисков.');
-  for(const finding of result.findings)lines.push(`${finding.rule}: ${finding.title} (${finding.severity})`,finding.description,...(finding.proposal?[`Предлагаемая формулировка: ${finding.proposal}`]:[]),...refs(finding.sources),...(finding.legalSources||[]).flatMap(s=>['Нормативное основание: '+[s.title,s.article,s.paragraph].filter(Boolean).join(' · '),'Статус редакции: '+(s.verificationStatus==='verified'?'подтверждена':'требует проверки'),s.sourceUrl||'',s.quote?'«'+s.quote+'»':'']),'');
-  lines.push('ПОКРЫТИЕ КРИТЕРИЕВ',...result.coverage.map(c=>`${c.rule}: ${c.status}. ${c.note}`),'','ОГРАНИЧЕНИЯ',...result.limitations,'Результат требует проверки сотрудником. Актуальность нормативных оснований указана в ограничениях проверки. OCR не подключён.');
+  const related=new Map(result.findings.map(f=>[f.id,f]));
+  const explain=text=>text.replace(/\bF-\d+\b/g,id=>{
+    const f=related.get(id);
+    return f?`«${f.title}» (${f.sources.length?sourceLabel(f.sources[0],packet.files):'пункт требует проверки'})`:id;
+  });
+  for (const finding of result.findings) {
+    const draft=packet.proposals?.find(d=>d.finding_id===finding.id);
+    const wording=draft?.proposal||finding.proposal;
+    lines.push(`${finding.rule}: ${finding.title} (${finding.severity})`,explain(finding.description));
+    if(wording)lines.push(`Предлагаемая формулировка: ${explain(wording)}`);
+    if(draft?.note)lines.push(draft.note);
+    lines.push(...refs(finding.sources),...(finding.legalSources||[]).flatMap(s=>['Нормативное основание: '+[s.title,s.article,s.paragraph].filter(Boolean).join(' · '),'Статус редакции: '+(s.verificationStatus==='verified'?'подтверждена':'требует проверки'),s.sourceUrl||'',s.quote?'«'+s.quote+'»':'']),'');
+  }
+  lines.push('ПОКРЫТИЕ КРИТЕРИЕВ',...result.coverage.map(c=>`${c.rule}: ${c.status}. ${explain(c.note)}`),'','ОГРАНИЧЕНИЯ',...result.limitations.map(explain),'Результат требует проверки сотрудником. Актуальность нормативных оснований указана в ограничениях проверки. OCR не подключён.');
   for(const file of packet.files)for(const warning of file.extraction?.warnings||[])lines.push(`${file.name}: ${warning}`);
   if(packet.error)lines.push(`Ошибка: ${packet.error}`);
   return '\uFEFF'+lines.join('\n');
@@ -47,12 +59,19 @@ export class QuickUI {
     }
     return this.filesView();
   }
+  wording(p,f) {
+    const {esc,btn}=this;
+    const draft=p.proposals?.find(d=>d.finding_id===f.id);
+    const text=draft?.proposal||f.proposal;
+    if(text)return `<h3>Предлагаемая формулировка</h3><p class="source-block" data-quick-draft tabindex="-1">${esc(text)}</p>${draft?.note?`<small>${esc(draft.note)}</small>`:''}`;
+    return p.status==='complete'?btn('Предложить формулировку','quick-propose',f.id,'quiet compact-action',!this.getBoot().codex.connected):'';
+  }
   rightView(){
     const {esc,btn}=this,p=this.packet,result=p?.review_result||p?.primary_result;
     const statuses={draft:'Готов к загрузке',queued:'В общей очереди',qualification:'Определение типа договора',contract_risks:'Договорные риски',legal_modules:'Нормативная проверка',primary:'Первичный анализ',review:'Независимое ревью',complete:'Ревью завершено',error:'Ошибка этапа',cancelled:'Проверка отменена'};
     if(!p||p.status==='draft')return '<div class="empty analysis-result"><h2>Загрузите документы для проверки</h2><p>После запуска здесь появятся паспорт, замечания и независимое ревью.</p></div>';
     const running=['queued','qualification','primary','contract_risks','legal_modules','review'].includes(p.status),findings=(result?.findings||[]).filter(f=>this.filter!=='high'||f.severity==='high');
-    return `<div class="flow analysis-result" data-result-key="${esc(p.id)}"><div class="row between"><h2>Анализ и рекомендации</h2>${result?btn('Текст для менеджера','quick-summary','','compact-action'):''}</div><p role="status">${esc(statuses[p.status])}</p>${running?`<small>Прошло ${Math.max(0,Math.floor((Date.now()-Date.parse(p.queuedAt||p.created))/60000))} мин · результат обновится автоматически.</small>${analysisProgress(p,esc)}`:''}${qualificationView(p.progress,esc,p.review_result)}${p.error?`<p class="error" role="alert">${esc(p.error)}</p>`:''}${p.status==='error'?btn(p.primary_result?'Повторить ревью':'Повторить анализ','quick-run','','primary',!this.getBoot().codex.connected):''}${result?`${!p.review_result?'<p class="warning">Первичный результат: ревью ещё не завершено.</p>':''}<small class="legal-status">${esc(legalSnapshotLabel(p.legal))}</small>${this.summary?`<section class="flow summary-panel"><div class="row between"><h3>Текст для менеджера</h3>${btn('Закрыть','quick-summary-close','','quiet compact-action')}</div><p class="muted">Условия договора будут перенесены за пределы приложения при отправке текста.</p>${btn('Скопировать','quick-summary-copy','','primary compact-action')}<label class="sr-only" for="summary-text">Текст замечаний</label><textarea id="summary-text" readonly rows="12">${esc(this.summary)}</textarea></section>`:''}<div class="findings-toolbar"><strong>Замечания · ${result.findings.length}</strong><div class="row" role="group" aria-label="Фильтр замечаний">${[['all','Все'],['high','Высокая критичность']].map(([v,t])=>btn(t,'quick-filter',v,'compact-action '+(this.filter===v?'active':''))).join('')}</div></div>${findings.map(f=>`<article class="finding"><details class="finding-disclosure" data-finding-key="quick:${esc(p.id)}:${esc(f.id)}"><summary><span class="finding-heading">${this.badge(severityLabels[f.severity],f.severity)}<strong>${esc(f.title)}</strong></span></summary><div class="finding-body flow"><small>${esc(f.rule)} · ${reviewLabel(f.review,p.review_result)}</small><p>${esc(f.description)}</p>${legalReferences(f.legalSources,esc)}${f.proposal?`<h3>Предлагаемая формулировка</h3><p class="source-block">${esc(f.proposal)}</p>`:''}</div></details><div class="finding-sources">${f.sources?.length?this.refs(f.sources):'<small class="source-missing">Пункт не найден. Требуется проверка.</small>'}</div></article>`).join('')||'<p class="muted">Замечаний по выбранному фильтру нет. Учитывайте ограничения проверки.</p>'}<details><summary>Ограничения проверки · ${result.limitations.length}</summary>${result.limitations.map(l=>`<p class="warning">${esc(l)}</p>`).join('')}</details><details><summary>Покрытие критериев</summary>${result.coverage.map(c=>`<p>${esc(c.rule)}: ${esc(coverageLabels[c.status]||c.status)}. ${esc(c.note)}</p>`).join('')}</details><div class="row">${btn(p.review_result?'Скачать отчёт (.txt)':'Скачать первичный отчёт','quick-export','','compact-action')}${btn('Вести договор постоянно','from-quick','','quiet compact-action')}</div><small>Риски и решения сохраняются только в хранилище договоров.</small>`:'<p class="muted">Можно продолжить работу и вернуться к проверке до истечения срока хранения пакета.</p>'}</div>`;
+    return `<div class="flow analysis-result" data-result-key="${esc(p.id)}"><div class="row between"><h2>Анализ и рекомендации</h2>${result?btn('Текст для менеджера','quick-summary','','compact-action'):''}</div><p role="status">${esc(statuses[p.status])}</p>${running?`<small>Прошло ${Math.max(0,Math.floor((Date.now()-Date.parse(p.queuedAt||p.created))/60000))} мин · результат обновится автоматически.</small>${analysisProgress(p,esc)}`:''}${qualificationView(p.progress,esc,p.review_result)}${p.error?`<p class="error" role="alert">${esc(p.error)}</p>`:''}${p.status==='error'?btn(p.primary_result?'Повторить ревью':'Повторить анализ','quick-run','','primary',!this.getBoot().codex.connected):''}${result?`${!p.review_result?'<p class="warning">Первичный результат: ревью ещё не завершено.</p>':''}<small class="legal-status">${esc(legalSnapshotLabel(p.legal))}</small>${this.summary?`<section class="flow summary-panel"><div class="row between"><h3>Текст для менеджера</h3>${btn('Закрыть','quick-summary-close','','quiet compact-action')}</div><p class="muted">Условия договора будут перенесены за пределы приложения при отправке текста.</p>${btn('Скопировать','quick-summary-copy','','primary compact-action')}<label class="sr-only" for="summary-text">Текст замечаний</label><textarea id="summary-text" readonly rows="12">${esc(this.summary)}</textarea></section>`:''}<div class="findings-toolbar"><strong>Замечания · ${result.findings.length}</strong><div class="row" role="group" aria-label="Фильтр замечаний">${[['all','Все'],['high','Высокая критичность']].map(([v,t])=>btn(t,'quick-filter',v,'compact-action '+(this.filter===v?'active':''))).join('')}</div></div>${findings.map(f=>`<article class="finding"><details class="finding-disclosure" data-finding-key="quick:${esc(p.id)}:${esc(f.id)}"><summary><span class="finding-heading">${this.badge(severityLabels[f.severity],f.severity)}<strong>${esc(f.title)}</strong></span></summary><div class="finding-body flow"><small>${esc(f.rule)} · ${reviewLabel(f.review,p.review_result)}</small><p>${esc(f.description)}</p>${legalReferences(f.legalSources,esc)}${this.wording(p,f)}</div></details><div class="finding-sources">${f.sources?.length?this.refs(f.sources):'<small class="source-missing">Пункт не найден. Требуется проверка.</small>'}</div></article>`).join('')||'<p class="muted">Замечаний по выбранному фильтру нет. Учитывайте ограничения проверки.</p>'}<details><summary>Ограничения проверки · ${result.limitations.length}</summary>${result.limitations.map(l=>`<p class="warning">${esc(l)}</p>`).join('')}</details><details><summary>Покрытие критериев</summary>${result.coverage.map(c=>`<p>${esc(c.rule)}: ${esc(coverageLabels[c.status]||c.status)}. ${esc(c.note)}</p>`).join('')}</details><div class="row">${btn(p.review_result?'Скачать отчёт (.txt)':'Скачать первичный отчёт','quick-export','','compact-action')}${btn('Вести договор постоянно','from-quick','','quiet compact-action')}</div><small>Риски и решения сохраняются только в хранилище договоров.</small>`:'<p class="muted">Можно продолжить работу и вернуться к проверке до истечения срока хранения пакета.</p>'}</div>`;
   }
   view(){
     const {btn,esc}=this,p=this.packet,showInspector=this.inspectorOpen&&Boolean(this.source||p?.primary_result),hasResult=Boolean(p?.primary_result);
@@ -104,6 +123,18 @@ export class QuickUI {
       if(!confirm('Удалить временный пакет и результаты? Текущий анализ будет остановлен. Восстановить пакет нельзя.')){button.disabled=false;return;}
       const key=this.packet.id,discardGeneration=++this.generation;this.xhr?.abort();this.rows=[];this.batch=false;
       await this.api(`/quick-checks/${key}/discard`,{});if(discardGeneration!==this.generation)return;this.reset();this.notice('Временный пакет удалён. Скачанные вами отчёты не затронуты.');
+    }
+    if(action==='quick-propose'){
+      const id=this.packet.id;
+      this.notice('Готовим формулировку по выбранному замечанию…');
+      await this.api('/quick-checks/'+id+'/proposal',{finding_id:value});
+      if(generation!==this.generation||this.packet?.id!==id)return;
+      await this.refresh();
+      if(generation!==this.generation||this.packet?.id!==id)return;
+      this.render();
+      const row=[...document.querySelectorAll('[data-finding-key]')].find(el=>el.dataset.findingKey===`quick:${id}:${value}`);
+      row?.querySelector('[data-quick-draft]')?.focus();
+      return;
     }
     if(action==='quick-summary'){
       const p=this.packet,result=p.review_result||p.primary_result;

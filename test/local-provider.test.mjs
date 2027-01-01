@@ -165,10 +165,14 @@ test('bounded request/response and upstream errors do not leak source text', asy
 });
 
 test('generation cancellation, incomplete HTTP body and invalid UTF-8 fail closed', async t => {
-  const blocked = await fixture(t, ({ req }) => req.url.endsWith('/completions'));
-  const controller = new AbortController(), provider = new LocalModelProvider(blocked.config);
+  const controller = new AbortController();
+  const blocked = await fixture(t, ({ req }) => {
+    if (!req.url.endsWith('/completions')) return false;
+    controller.abort();
+    return true;
+  });
+  const provider = new LocalModelProvider(blocked.config);
   const pending = provider.generate(input({ signal: controller.signal }));
-  setTimeout(() => controller.abort(), 30);
   await assert.rejects(pending, code('cancelled'));
   assert.equal(blocked.seen.at(-1).path, '/v1/chat/completions');
   const invalid = await fixture(t, ({ req, res }) => {

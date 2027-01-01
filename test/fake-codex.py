@@ -104,6 +104,12 @@ elif review:
 else:
     output = {'summary':'Только тестовая сводка', 'qualifications':qualifications, 'passport':passport, 'coverage':coverage, 'limitations':limitations, 'changes':[],
               'findings':[{'id':'test-finding','rule':'LOC-01','title':'Тестовый риск места работ','severity':'medium','description':'Искусственное замечание для проверки привязки к исходнику.','sources':passport[0]['sources'],'legalSources':[],'legalType':'not_applicable','proposal':'Уточнить порядок согласования места выполнения работ.','review':'primary'}]}
+if not qualification:
+    shape=json.loads(pathlib.Path(sys.argv[sys.argv.index('--output-schema')+1]).read_text())
+    assert shape['properties']['passport']['required']==fields
+    output['passport']={x['key']:{k:v for k,v in x.items() if k!='key'} for x in passport}
+    for item in output.get('findings',[])+output.get('verdicts',[]):
+        item.pop('proposal')
 if 'SPLIT_UTF8' in payload:
     output['summary'] = 'Язык договора'
     output['limitations'] = ['я' * 12000] * 3

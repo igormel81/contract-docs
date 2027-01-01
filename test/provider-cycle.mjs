@@ -18,19 +18,19 @@ export function cycleAnswer(body, stages) {
     stages.push('qualification');
     return JSON.stringify({qualifications});
   }
-  const passport=['subject','result','term','price','payment','location','acceptance','dependencies','special']
-    .map(key=>({key,title:key,value:'Не найдено',status:'missing',sources:[]}));
+  const passport=Object.fromEntries(['subject','result','term','price','payment','location','acceptance','dependencies','special']
+    .map(key=>[key,{title:key,value:'Не найдено',status:'missing',sources:[]}]));
   const coverage=data.rules.filter(r=>r.coverage!==false).map(r=>({rule:r.id,status:'needs_data',note:'Тест'}));
   const common={summary:'Тест',qualifications,passport,coverage,changes:[],limitations:[]};
   if (shape.properties.verdicts) {
     stages.push('review');
     return JSON.stringify({...common,added:[],verdicts:data.primaryResult.findings.map(({id})=>({
-      id,verdict:'confirmed',reason:'Цитата совпала',title:'',description:'',severity:'',legalType:'',proposal:'',sources:[],legalSources:[]
+      id,verdict:'confirmed',reason:'Цитата совпала',title:'',description:'',severity:'',legalType:'',sources:[],legalSources:[]
     }))});
   }
   stages.push(data.preliminaryQualifications?.length?'primary':'missing qualification');
   return JSON.stringify({...common,findings:[{id:'one',rule:'LOC-01',title:'Место работ',severity:'medium',
-    description:'Уточнить место',sources,legalSources:[],legalType:'not_applicable',proposal:'',review:'primary'}]});
+    description:'Уточнить место',sources,legalSources:[],legalType:'not_applicable',review:'primary'}]});
 }
 
 export async function checkCycles(t,provider,stages){

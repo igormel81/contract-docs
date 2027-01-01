@@ -94,6 +94,17 @@ function localProviderConfiguration(options) {
   };
   return { kind, config, runnerOptions: {} };
 }
+function proposalContext(snapshot,finding) {
+  const clauses=finding.sources.map(s=>{
+    const document=snapshot.documents.find(d=>d.id===s.fileId), block=document?.blocks.find(b=>b.id===s.blockId);
+    return block?{document:document.name,clause:block.locator?.label||'без номера',text:block.text}:null;
+  }).filter(Boolean);
+  const rule=snapshot.rules.find(r=>r.id===finding.rule);
+  return {inference:snapshot.inference,profile:snapshot.profile,rule:rule&&{id:rule.id,title:rule.title,instruction:rule.instruction,avoid:rule.avoid},
+    finding:{rule:finding.rule,title:finding.title,description:finding.description,severity:finding.severity,legalSources:finding.legalSources||[]},
+    legal:snapshot.legal?{...snapshot.legal,norms:snapshot.legal.norms.filter(n=>(finding.legalSources||[]).some(s=>s.normId===n.id))}:null,clauses};
+}
+
 export async function createApp(options = {}) {
   const registrationMode = options.registration ?? process.env.DOCS_REGISTRATION ?? 'off';
   if (!['on','off'].includes(registrationMode)) throw new Error('DOCS_REGISTRATION должен быть on или off.');
@@ -350,7 +361,7 @@ export async function createApp(options = {}) {
         const input=await jsonBody(req);return send(res,201,quick.create(user.id,input.contractor));
       }
     }
-    const quickMatch=path.match(/^\/docs\/api\/quick-checks\/([\w-]+)(?:\/(files|analyze|discard|export))?(?:\/([\w-]+)\/(remove))?$/);
+    const quickMatch=path.match(/^\/docs\/api\/quick-checks\/([\w-]+)(?:\/(files|analyze|discard|export|proposal))?(?:\/([\w-]+)\/(remove))?$/);
     if (quickMatch) {
       const packet=quick.own(quickMatch[1],user.id),action=quickMatch[2];
       if (!action&&req.method==='GET')return send(res,200,quick.view(packet));
@@ -360,6 +371,17 @@ export async function createApp(options = {}) {
       }
       if(action==='analyze'&&req.method==='POST'){
         limit(db,`analyses:${user.id}`,10,3600000);return send(res,202,await quick.start(packet));
+      }
+      if(action==='proposal'&&req.method==='POST'){
+        const input=await jsonBody(req);
+        if(packet.status!=='complete'||!packet.review)throw new HttpError(409,'Дождитесь завершения ревью.');
+        const finding=packet.review.findings.find(f=>f.id===input.finding_id);
+        if(!finding)throw new HttpError(404,'Замечание не найдено.');
+        limit(db,`proposal:${user.id}`,30,3600000);
+        const snapshot={profile:packet.profile,inference:packet.inference,legal:packet.legal,rules,
+          documents:packet.files.map(f=>({id:f.id,name:f.name,blocks:f.extraction.blocks}))};
+        const draft=await quick.propose(packet,finding.id,proposalContext(snapshot,finding));
+        return send(res,200,draft);
       }
       if(action==='discard'&&req.method==='POST'){await quick.discard(packet);return send(res,200,{ok:true});}
       if(action==='export'&&req.method==='GET'){
@@ -561,14 +583,7 @@ export async function createApp(options = {}) {
         if(!finding) throw new HttpError(404,'Замечание не найдено.');
         limit(db,`proposal:${user.id}`,30,3600000);
         const snapshot=parse(analysis.snapshot);
-        const clauses=finding.sources.map(s=>{
-          const document=snapshot.documents.find(d=>d.id===s.fileId), block=document?.blocks.find(b=>b.id===s.blockId);
-          return block?{document:document.name,clause:block.locator?.label||'без номера',text:block.text}:null;
-        }).filter(Boolean);
-        const rule=snapshot.rules.find(r=>r.id===finding.rule);
-        const answer=await runner.proposal({inference:snapshot.inference,profile:snapshot.profile,rule:rule&&{id:rule.id,title:rule.title,instruction:rule.instruction,avoid:rule.avoid},
-          finding:{rule:finding.rule,title:finding.title,description:finding.description,severity:finding.severity,legalSources:finding.legalSources||[]},
-          legal:snapshot.legal?{...snapshot.legal,norms:snapshot.legal.norms.filter(n=>(finding.legalSources||[]).some(s=>s.normId===n.id))}:null,clauses});
+        const answer=await runner.proposal(proposalContext(snapshot,finding));
         audit(db,user.id,analysis.contract_id,'Запрошена формулировка правки',`${finding.rule}: ${finding.title}`);
         return send(res,200,{proposal:answer.proposal,note:answer.note});
       }

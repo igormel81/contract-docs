@@ -203,6 +203,10 @@ sys.stdout.buffer.write(b.getvalue())`,text]);await writeFile(join(root,name),by
   await page.click('[data-action=quick-tab][data-value=analysis]');
   await page.waitForSelector('section.panel .analysis-result');
   assert.equal(await page.$$eval('.analysis-result',els=>els.length),1,'The analysis lives in one place, not two');
+  await page.click('section.panel .finding-disclosure > summary');
+  await page.click('section.panel [data-action=quick-propose]');
+  await page.waitForSelector('section.panel [data-quick-draft]',{visible:true});
+  assert.match(await page.$eval('[data-quick-draft]',el=>el.textContent),/\[/);
   await page.click('section.panel [data-action=quick-source]');
   await page.waitForSelector('aside .source-block.highlight');
   assert.ok(await page.$('section.panel .analysis-result'));

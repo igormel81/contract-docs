@@ -60,8 +60,17 @@ test('one-off package: batch dedup, two stages, citations and export without dur
   assert.notEqual(packet.primary_result.execution.session,packet.review_result.execution.session);
   assert.equal(packet.review_result.passport[0].sources[0].fileId,first.data.file.id);
   assert.equal((await request('/quick-checks/'+key+'/export',undefined,b.cookie)).status,404);
+  assert.equal(packet.review_result.findings[0].proposal,'');
+  const draftPath='/quick-checks/'+key+'/proposal',input={finding_id:packet.review_result.findings[0].id};
+  assert.equal((await request(draftPath,input,b.cookie)).status,404);
+  assert.equal((await request(draftPath,{finding_id:'absent'},a.cookie)).status,404);
+  const draft=await request(draftPath,input,a.cookie);
+  assert.equal(draft.status,200);assert.ok(draft.data.proposal);
   const exported=await request('/quick-checks/'+key+'/export',undefined,a.cookie);assert.equal(exported.status,200);
   const report=textReport(exported.data,'Синтетический исполнитель');assert.match(report,/Ревью завершено/);assert.ok(report.includes(marker));assert.match(report,/Источник: fixture.docx/);
+  assert.equal(exported.data.review_result.findings[0].proposal,'','draft is separate from review');
+  assert.equal(exported.data.review_result.findings[0].review,'confirmed');
+  assert.equal(exported.data.proposals.length,1);assert.ok(report.includes(draft.data.proposal));
   assert.deepEqual(await readdir(f.app.quick.root),[],'Runtime Codex sessions removed after both stages');
   assert.equal(JSON.parse(await readFile(join(f.app.runner.home(),'auth.json'),'utf8')).last_refresh,'test-refresh-marker','Refreshed application auth is retained without the temporary session');
   emptyCatalogue(f.app);assert.equal(f.app.db.prepare('SELECT count(*) n FROM audit WHERE contract_id IS NOT NULL').get().n,0);

@@ -25,7 +25,7 @@ export class QuickChecks {
     await mkdir(this.root, { recursive: true, mode: 0o700 });
     // Only this feature's generated directories, never the runtime root itself.
     for (const entry of await readdir(this.root, { withFileTypes: true })) {
-      if (/^(?:upload-[A-Za-z0-9]{6}|job-[a-f0-9-]{36}-[a-f0-9-]{36}-(?:primary|review))$/.test(entry.name)) {
+      if (/^(?:upload-[A-Za-z0-9]{6}|job-[a-f0-9-]{36}-[a-f0-9-]{36}-(?:qualification|primary|review|proposal))$/.test(entry.name)) {
         await rm(join(this.root, entry.name), { recursive: true, force: true });
       }
     }
@@ -39,7 +39,7 @@ export class QuickChecks {
   view(p) {
     return { id: p.id, contractor: p.contractor, profile: p.profile, status: p.status, created: p.created,
       expires: new Date(p.expires).toISOString(), files: p.files, primary_result: p.primary,
-      review_result: p.review, error: p.error, uploading: p.uploading, temporary: true,
+      review_result: p.review, proposals: [...p.proposals.values()], error: p.error, uploading: p.uploading, temporary: true,
       queuedAt: p.queuedAt || null, stageStartedAt: p.stageStartedAt || null, legal: p.legal || null,
       progress: p.progress ? toPublicProgress(p.progress) : null };
   }
@@ -49,7 +49,7 @@ export class QuickChecks {
     const existing = [...this.items.values()].find(p => p.user === user && !p.deleted && p.expires > this.clock());
     if (existing) throw new HttpError(409,'У вас уже есть временный пакет. Продолжите его или удалите перед новой проверкой.');
     if (this.items.size >= 12) throw new HttpError(429,'Все временные рабочие места заняты. Повторите позже.');
-    const p = { id:id(), user, contractor, profile, created:now(), expires:this.clock()+this.ttl, status:'draft', files:[], primary:null, review:null, progress:null, error:null, uploading:false, operations:new Set() };
+    const p = { id:id(), user, contractor, profile, created:now(), expires:this.clock()+this.ttl, status:'draft', proposals:new Map(), files:[], primary:null, review:null, progress:null, error:null, uploading:false, operations:new Set() };
     this.items.set(p.id,p); return this.view(p);
   }
   list(user) {
@@ -107,7 +107,7 @@ export class QuickChecks {
       const documents=p.files.map(f=>({id:f.id,name:f.name,hash:f.hash,...f.extraction}));
       if (JSON.stringify(documents).length>360000) throw new HttpError(413,'Пакет слишком велик: максимум 360 000 символов.');
       p.snapshot=p.snapshot||withLegalContext({analysisContractVersion:'legal-v2',version:1,kind:'contract',profile:p.profile,rules,instructionVersion,documents,created:now(),temporary:true,inference:this.runner.describe?this.runner.describe():null},new Date(),this.legalCorpus());
-      p.legal=p.snapshot.legal;
+      p.legal=p.snapshot.legal; p.inference=p.snapshot.inference;
       p.progress=p.progress||createProgressiveAnalysis({analysisId:p.id,at:p.snapshot.created});
       p.status='queued';p.queuedAt=now();p.error=null;
       return this.view(p);
@@ -152,7 +152,7 @@ export class QuickChecks {
           }
           if(!alive())return;
           const reviewed=new Map(p.review.findings.map(item=>[item.id,item]));
-          const decisions=p.primary.findings.map(item=>{const next=reviewed.get(item.id);if(!next)return{id:item.id,verdict:'rejected',reason:'Отклонено ревьюером.'};const changed=JSON.stringify({...item,review:undefined})!==JSON.stringify({...next,review:undefined});return{id:item.id,verdict:changed?'corrected':'confirmed',reason:changed?'Уточнено ревьюером.':'Подтверждено ревьюером.',...(changed?{patch:next}:{})};});
+          const decisions=p.primary.findings.map(item=>{const next=reviewed.get(item.id);if(!next)return{id:item.id,verdict:'rejected',reason:'Отклонено ревьюером.'};const changed = next.review === 'corrected';return{id:item.id,verdict:changed?'corrected':'confirmed',reason:changed?'Уточнено ревьюером.':'Подтверждено ревьюером.',...(changed?{patch:next}:{})};});
           done('review',{findings:p.review.findings,decisions},'awaiting_finalization');
           event({id:`${p.id}:final:${id()}`,type:'analysis_finalized',at:now()},'complete');
           p.status='complete';p.snapshot=null;return;
@@ -177,6 +177,20 @@ export class QuickChecks {
     })();
     return this.track(p,operation);
   }
+  propose(p, findingId, request) {
+    this.own(p.id,p.user);
+    const alive=()=>!this.closing&&!p.deleted&&p.status==='complete'&&p.expires>this.clock();
+    const operation=(async()=>{
+      const answer=await this.runner.proposal({...request,temporary:true},{
+        user:p.user,analysis:p.id,alive,directory:join(this.root,`job-${p.id}-${id()}-proposal`)
+      });
+      this.own(p.id,p.user);
+      const draft={finding_id:findingId,proposal:answer.proposal,note:answer.note};
+      p.proposals.set(findingId,draft);
+      return draft;
+    })();
+    return this.track(p,operation);
+  }
   cancelAll() {
     for(const p of this.items.values()) if(active(p)){p.status='cancelled';p.error='Общее подключение Codex отключено. Скачайте доступный результат или создайте новую проверку.';p.snapshot=null;}
   }
@@ -186,7 +200,7 @@ export class QuickChecks {
     p.deleting=(async()=>{
       await this.runner.cancel(p.user,p.id);
       await Promise.allSettled([...p.operations]);
-      p.files=[];p.primary=null;p.review=null;p.snapshot=null;p.legal=null;p.error=null;
+      p.proposals.clear();p.files=[];p.primary=null;p.review=null;p.snapshot=null;p.legal=null;p.error=null;
       this.items.delete(p.id);
     })();
     return p.deleting;

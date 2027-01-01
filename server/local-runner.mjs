@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import Ajv from 'ajv';
 import { CodexRunner } from './codex.mjs';
 import { LocalModelProvider, LocalProviderError } from './model-providers/local.mjs';
-import { analysisRequest, proposalRequest } from './model-request.mjs';
+import { analysisRequest, decodeAnalysis, proposalRequest } from './model-request.mjs';
 import { validateResult, validateQualifications, parseReview, proposalSchema } from './schema.mjs';
 import { resultSources } from './sources.mjs';
 import { HttpError } from './security.mjs';
@@ -99,7 +99,8 @@ export class LocalRunner extends CodexRunner {
       assertActive();
       if (answer.modelRevision !== this.#identity.modelRevision) throw new LocalProviderError('model_mismatch');
       if (stage === 'qualification') return validateQualifications(answer.json, snapshot);
-      const result = resultSources(validateResult(stage === 'review' ? parseReview(descriptor.base, answer.json) : answer.json, snapshot, stage), snapshot, context.temporary ? null : analysis);
+      const decoded = decodeAnalysis(stage,answer.json);
+      const result = resultSources(validateResult(stage === 'review' ? parseReview(descriptor.base, decoded) : decoded, snapshot, stage), snapshot, context.temporary ? null : analysis);
       const usage = answer.usage ? { input_tokens: answer.usage.inputTokens, output_tokens: answer.usage.outputTokens } : null;
       return { ...result, execution: { session: attemptId, attemptId, provider: 'local', model: this.#identity.model,
         modelRevision: this.#identity.modelRevision, inference: this.describe(), stage, completed: now(), usage,
@@ -109,12 +110,12 @@ export class LocalRunner extends CodexRunner {
         revisionsAttested: false } };
     });
   }
-  async proposal(request) {
+  async proposal(request, context = {}) {
     if (this.busy || this.active || this.closing) throw new HttpError(409, 'Сейчас выполняется локальный запрос. Повторите, когда очередь освободится.');
     this.#assertPin(request?.inference);
     const descriptor = proposalRequest(request); this.busy = true;
     try {
-      return await this.#operation(null, 'proposal', 'proposal', () => !this.closing && this.#enabled, async (signal, timeoutMs, assertActive) => {
+      return await this.#operation(context.user ?? null, context.analysis ?? 'proposal', 'proposal', context.alive ?? (() => !this.closing && this.#enabled), async (signal, timeoutMs, assertActive) => {
         const attemptId = randomUUID();
         const answer = await this.#provider.generate({ runId: 'proposal', attemptId, stage: 'proposal', instructions: descriptor.instructions, data: descriptor.data,
           jsonSchema: descriptor.schema, model: this.#identity.model, maxOutputTokens: this.#limits.proposal, timeoutMs, signal, temporary: Boolean(request.temporary) });
