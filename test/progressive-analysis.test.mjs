@@ -191,3 +191,16 @@ test('cannot finalize before review or delete a previously published item', () =
     /удалять/
   );
 });
+
+test('primary events cannot publish review verdicts',()=>{
+  const state=advance(createProgressiveAnalysis({analysisId:'probe',at:at(0)}),'qualification',1);
+  for(const forged of [{review:'confirmed'},{reviewDecision:{verdict:'confirmed'}}]){
+    assert.throws(()=>advance(state,'contract_risks',3,{findings:[{id:'one',...forged}]}),/ревью/);
+  }
+  assert.doesNotThrow(()=>advance(state,'contract_risks',3,{findings:[{id:'one',review:'primary'}]}));
+});
+test('finalization requires explicit decisions even if the review supplies a replacement finding',()=>{
+  const state=advance(readyForReview(),'review',7,{findings:[{id:'risk-2',review:'confirmed'}],
+    decisions:[{id:'risk-1',verdict:'confirmed',reason:'Проверено'}]});
+  assert.throws(()=>applyProgressEvent(state,{id:'end',type:'analysis_finalized',at:at(9)}),/решени/);
+});

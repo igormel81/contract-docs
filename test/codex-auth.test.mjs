@@ -17,7 +17,7 @@ async function fixture(t, codexAdmin='owner') {
   const dir=await mkdtemp(join(tmpdir(),'docs-shared-auth-'));
   const options={dir,origin:'http://127.0.0.1:3107',sandbox:false,autoTick:false,codexAdmin,codex:fake};
   let app,base;
-  async function start(){app=await createApp(options);await new Promise(resolve=>app.server.listen(0,'127.0.0.1',resolve));base=`http://127.0.0.1:${app.server.address().port}/docs/api`;}
+  async function start(){app=await createApp({...options,registration:'on'});await new Promise(resolve=>app.server.listen(0,'127.0.0.1',resolve));base=`http://127.0.0.1:${app.server.address().port}/docs/api`;}
   await start();
   t.after(async()=>{await new Promise(resolve=>app.server.close(resolve));await rm(dir,{recursive:true,force:true});});
   async function request(path,data,session='') {

@@ -101,9 +101,50 @@ export function clauseDiff(older, newer, files) {
   for(const item of before) if(!used.has(item)) rows.push({state:'gone',item:null,was:item});
   return rows;
 }
-export function qualificationView(progress, esc) {
-  const items = progress?.results?.qualifications || [];
+export function qualificationView(progress, esc, reviewed) {
+  const items = reviewed?.qualifications ?? progress?.result?.qualifications ?? progress?.results?.qualifications ?? [];
   if (!items.length) return '';
   const names = { works:'Подряд', services:'Услуги', software_creation:'Создание ПО', exclusive_right_assignment:'Передача исключительного права', license:'Лицензия', mixed:'Смешанный договор', equipment_supply:'Поставка оборудования', procurement_44fz:'Закупка по 44-ФЗ', procurement_223fz:'Закупка по 223-ФЗ' };
-  return `<details class="flow"><summary>Определены обязательства · ${items.length}</summary><p class="muted">Предварительная квалификация; уточняется при анализе и ревью.</p>${items.map(item=>`<div><p><strong>${esc(names[item.type] || item.type)}</strong>${item.note ? ': '+esc(item.note) : ''}</p>${(item.sources || []).map(source=>`<blockquote>${esc(source.quote)}</blockquote>`).join('')}</div>`).join('')}</details>`;
+  return `<details class="flow qualification"><summary>Обязательства · ${items.map(item=>esc(names[item.type] || item.type)).join(', ')}</summary>${reviewed?.qualifications?'':'<p class="muted">Предварительная квалификация. Требуется ревью.</p>'}${items.map(item=>`<div><p><strong>${esc(names[item.type] || item.type)}</strong>${item.note ? ': '+esc(item.note) : ''}</p>${(item.sources || []).map(source=>`<blockquote>${esc(source.quote)}</blockquote>`).join('')}</div>`).join('')}</details>`;
+}
+
+export function reviewLabel(decision, reviewed) {
+  if (!reviewed) return 'Без ревью';
+  switch(decision){
+    case 'confirmed': return 'Подтверждено';
+    case 'corrected': return 'Исправлено';
+    case 'added': return 'Добавлено ревьюером';
+    default: return 'Без ревью';
+  }
+}
+
+export function analysisProgress(run, esc) {
+  const phases = run.progress?.progress;
+  const steps = phases?.length ? phases : ['primary','review'].map(phase=>({
+    phase, status:run.status===phase?'running':phase==='primary'&&run.primary_result?'completed':'pending'
+  }));
+  const early = !run.primary_result && !run.review_result && run.progress?.result?.findings;
+  const labels = {completed:'готово',running:'в работе',failed:'ошибка',pending:'ожидается'};
+  return `<div class="step-line">${steps.map(({phase,status})=>
+    `<div class="step ${status==='completed'?'done':status==='running'?'running':''}">${esc(stageLabels[phase]||phase)}<small>${esc(labels[status]||'ожидается')}</small></div>`
+  ).join('')}</div>${early?.length?`<section class="warning"><strong>Без ревью · предварительные замечания</strong><ul>${early.map(f=>`<li>${esc(f.title)}</li>`).join('')}</ul></section>`:''}`;
+}
+
+export function legalWarning(catalog, now=new Date()) {
+  if (!catalog || catalog.status==='unavailable') return 'Нормативная база недоступна. Правовые вопросы передайте юристу.';
+  const due=Date.parse(catalog.reviewDueAt);
+  const expiry=Date.parse(catalog.packageExpiresAt);
+  const remaining=(due-Date.parse(now.toISOString().slice(0,10)))/86400000;
+  if (expiry<=now.getTime()) return 'Срок действия пакета истёк. Новые правовые выводы заблокированы.';
+  if (catalog.status==='stale' || !Number.isFinite(due) || remaining<0) {
+    return 'Срок проверки нормативной базы истёк или не указан. Новые правовые выводы заблокированы. Договорные условия можно проверить отдельно.';
+  }
+  if (expiry<due && expiry-now.getTime()<=14*86400000) return 'Срок действия пакета истекает '+new Date(expiry).toLocaleDateString('ru-RU',{timeZone:'UTC'})+'. Подготовьте подписанное обновление.';
+  return remaining<=14 ? 'До '+catalog.reviewDueAt.split('-').reverse().join('.')+' юристу нужно проверить нормативную базу и подготовить подписанное обновление.' : '';
+}
+
+export function filterRisks(risks,owner,due,today=new Date().toLocaleDateString('sv-SE')){
+  return risks.filter(risk=>(!owner || risk.owner===owner) && (!due || risk.events.some(event=>
+    event.kind==='mitigation' && event.state!=='done' && event.due &&
+    (due==='today' ? event.due===today : event.due<today))));
 }

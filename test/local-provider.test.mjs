@@ -216,3 +216,20 @@ test('temporary mode needs deployment retention attestation and uses unique cach
   assert.notEqual(generated[0].cache_salt, generated[1].cache_salt);
   assert.equal(JSON.stringify(provider.describe()).includes('SUPER_SECRET'), false);
 });
+
+import {cycleAnswer,checkCycles} from './provider-cycle.mjs';
+test('local runner validates full saved and temporary cycles over loopback',async t=>{
+  const stages=[];
+  const {config}=await fixture(t,({req,body,send})=>{
+    if(req.url==='/tokenize'){
+      const n=count(body);
+      send({count:n,max_model_len:524288,tokens:Array(n).fill(7)});
+      return true;
+    }
+    const content=cycleAnswer(body,stages);
+    if(!content)return false;
+    send(response(body,{choices:[{index:0,finish_reason:'stop',message:{role:'assistant',content}}]}));
+    return true;
+  });
+  await checkCycles(t,new LocalModelProvider({...config,contextWindow:524288}),stages);
+});

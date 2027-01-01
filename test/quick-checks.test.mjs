@@ -20,7 +20,7 @@ async function fixture(t,quickOptions={}){
   const root=await mkdtemp(join(tmpdir(),'docs-quick-test-')),dir=join(root,'data'),runtime=join(root,'runtime');let clock=Date.now();
   const options={dir,runtime,origin:'http://127.0.0.1:3107',sandbox:false,autoTick:false,codexAdmin:'owner',codex:fake,quick:{clock:()=>clock,...quickOptions}};
   let app,base;
-  async function start(){app=await createApp(options);await new Promise(r=>app.server.listen(0,'127.0.0.1',r));base=`http://127.0.0.1:${app.server.address().port}/docs/api`;}
+  async function start(){app=await createApp({...options,registration:'on'});await new Promise(r=>app.server.listen(0,'127.0.0.1',r));base=`http://127.0.0.1:${app.server.address().port}/docs/api`;}
   await start();
   t.after(async()=>{await app.close();await rm(root,{recursive:true,force:true});});
   async function request(path,data,cookie='',headers={}){

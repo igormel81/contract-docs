@@ -21,7 +21,7 @@ test('INN checksums and public evidence boundaries',()=>{
 
 test('organizations: empty onboarding, ownership, dedup, edits, frozen profiles, legacy rebinding and LLM draft',async t=>{
   const root=await mkdtemp(join(tmpdir(),'docs-organizations-')),origin='http://127.0.0.1:3107';
-  const app=await createApp({dir:join(root,'data'),runtime:join(root,'runtime'),origin,sandbox:false,autoTick:false,codex:new URL('./fake-codex.py',import.meta.url).pathname});
+  const app=await createApp({registration:'on',dir:join(root,'data'),runtime:join(root,'runtime'),origin,sandbox:false,autoTick:false,codex:new URL('./fake-codex.py',import.meta.url).pathname});
   await new Promise(r=>app.server.listen(0,'127.0.0.1',r));t.after(async()=>{await app.close();await rm(root,{recursive:true,force:true});});
   const base=`http://127.0.0.1:${app.server.address().port}/docs/api`;
   async function api(path,data,cookie='',method='POST') {const res=await fetch(base+path,{method:data===undefined?'GET':method,headers:{Origin:origin,'X-Docs-Request':'1','Content-Type':'application/json',Cookie:cookie},body:data===undefined?undefined:JSON.stringify(data)});return{status:res.status,data:await res.json(),cookie:res.headers.get('set-cookie')?.split(';')[0]};}

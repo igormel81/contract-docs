@@ -9,7 +9,7 @@ import {createApp} from '../server/main.mjs';
 test('legal catalogue requires login and both workflows freeze its version in the analysis snapshot',async()=>{
   const root=await mkdtemp(join(tmpdir(),'docs-legal-http-'));
   const origin='http://127.0.0.1:3197';
-  const app=await createApp({dir:join(root,'data'),runtime:join(root,'runtime'),origin,sandbox:false,autoTick:false,codexAdmin:'legal_test'});
+  const app=await createApp({registration:'on',dir:join(root,'data'),runtime:join(root,'runtime'),origin,sandbox:false,autoTick:false,codexAdmin:'legal_test'});
   await new Promise(resolve=>app.server.listen(0,'127.0.0.1',resolve));
   const base=`http://127.0.0.1:${app.server.address().port}/docs/api`;
   let cookie='';

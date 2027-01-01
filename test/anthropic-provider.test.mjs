@@ -125,3 +125,15 @@ test('estimate-based context admission fails closed before any network call', as
   await assert.rejects(provider.generate(input()), code('context_exceeded'));
   assert.equal(seen.length, 0, 'no request reached the server');
 });
+
+import {cycleAnswer,checkCycles} from './provider-cycle.mjs';
+test('Anthropic runner validates full saved and temporary cycles over loopback',async t=>{
+  const stages=[];
+  const {config}=await fixture(t,({body,send})=>{
+    const text=cycleAnswer(body,stages);
+    if(!text)return false;
+    send(response({content:[{type:'text',text}]}));
+    return true;
+  });
+  await checkCycles(t,new AnthropicProvider({...config,contextWindow:524288}),stages);
+});

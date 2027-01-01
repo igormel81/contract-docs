@@ -63,7 +63,7 @@ function assertNoDeletion(item) {
   }
 }
 
-function mergeCollection(state, collection, incoming) {
+function mergeCollection(state, collection, incoming, phase) {
   if (!Array.isArray(incoming)) throw new TypeError(`${collection} должен быть массивом.`);
   const getKey = COLLECTIONS[collection];
   const seen = new Set();
@@ -74,6 +74,10 @@ function mergeCollection(state, collection, incoming) {
   for (const supplied of incoming) {
     if (!supplied || typeof supplied !== 'object' || Array.isArray(supplied)) throw new TypeError(`Элемент ${collection} должен быть объектом.`);
     assertNoDeletion(supplied);
+    if (Object.hasOwn(supplied, 'reviewDecision') ||
+        (phase !== 'review' && Object.hasOwn(supplied, 'review') && supplied.review !== 'primary')) {
+      throw new Error('Решение ревью допустимо только через decisions на фазе review.');
+    }
     const item = copy(supplied);
     const key = requiredString(getKey(item), `Стабильный ключ ${collection}`);
     if (seen.has(key)) throw new Error(`Повторяющийся стабильный ключ ${collection}: ${key}.`);
@@ -140,7 +144,7 @@ function phaseResult(state, event) {
 
   const changes = [];
   for (const collection of Object.keys(COLLECTIONS)) {
-    if (output[collection] !== undefined) changes.push(...mergeCollection(state, collection, output[collection]));
+    if (output[collection] !== undefined) changes.push(...mergeCollection(state, collection, output[collection], phase));
   }
   if (output.decisions !== undefined) changes.push(...applyReviewDecisions(state, output.decisions, event.at));
   state.phases[phase].status = 'completed';
@@ -235,6 +239,12 @@ export function applyProgressEvent(previous, event) {
     state.status = 'error';
   } else {
     if (state.phases.review.status !== 'completed') throw new Error('Анализ нельзя финализировать до завершения фазы review.');
+    const review = state.events.find(event => event.phase === 'review' && event.type === 'phase_result');
+    const resolved = new Set((review?.changes || []).filter(change =>
+      change.collection === 'findings' && ['added','reviewed'].includes(change.operation)).map(change => change.key));
+    if (state.results.findings.some(item => !resolved.has(item.id))) {
+      throw new Error('Для каждого исходного замечания требуется решение ревью.');
+    }
     state.status = 'complete';
     state.finalizedAt = event.at;
   }

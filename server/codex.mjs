@@ -20,6 +20,10 @@ async function stopChild(child) {
     child.kill('SIGTERM');
   });
 }
+function requireCodexSnapshot(pin) {
+  // Codex snapshots historically have no pin. Never send a pinned runner's data to Codex.
+  if (pin != null) throw new HttpError(409, 'Анализ закреплён за другим исполнителем. Передача в Codex запрещена.');
+}
 export class CodexRunner {
   constructor(db, dir, binary = '/usr/bin/codex') {
     this.db = db; this.dir = dir; this.binary = binary; this.loginState = null; this.active = null;
@@ -68,7 +72,7 @@ export class CodexRunner {
       const code = output.match(/\b[A-Z0-9]{4,5}-[A-Z0-9]{4,5}\b/);
       if (url) state.url = url[0]; if (code) state.code = code[0];
     };
-    child.stdout.on('data', consume); child.stderr.on('data', consume);
+    child.stdout.setEncoding('utf8').on('data', consume); child.stderr.setEncoding('utf8').on('data', consume);
     const timer = setTimeout(() => child.kill('SIGTERM'), 15 * 60000); timer.unref();
     child.on('error', () => { state.state = 'error'; state.error = 'Не удалось запустить вход Codex.'; });
     child.on('close', code => { clearTimeout(timer); state.state = code === 0 ? 'complete' : 'error'; if (code !== 0) state.error = 'Вход не завершён. Проверьте доступность входа по коду в настройках ChatGPT и повторите.'; state.code = null; });
@@ -88,6 +92,8 @@ export class CodexRunner {
     } finally { this.authOperation = null; }
   }
   async execute(user, analysis, snapshot, stage, primary, context = {}) {
+    requireCodexSnapshot(snapshot?.inference);
+    requireCodexSnapshot(primary?.execution?.inference);
     const epoch = this.authEpoch;
     if (!(await this.status()).connected) throw new Error('Владелец приложения должен подключить общий Codex через ChatGPT.');
     const cwd = context.directory || join(this.dir, 'jobs', analysis, stage);
@@ -121,8 +127,8 @@ export class CodexRunner {
       this.active = { child, user, analysis };
       let output = '', errorText = '', exceeded = false, timedOut = false;
       const timer = setTimeout(() => { timedOut = true; void stopChild(child); }, (lookup ? 3 : 12) * 60000); timer.unref();
-      child.stdout.on('data', chunk => { if(exceeded)return;output += chunk; if (output.length > 4 * 1024 * 1024) { exceeded = true; output = ''; void stopChild(child); } });
-      child.stderr.on('data', chunk => { errorText = (errorText + chunk).slice(-10000); });
+      child.stdout.setEncoding('utf8').on('data', chunk => { if(exceeded)return;output += chunk; if (output.length > 4 * 1024 * 1024) { exceeded = true; output = ''; void stopChild(child); } });
+      child.stderr.setEncoding('utf8').on('data', chunk => { errorText = (errorText + chunk).slice(-10000); });
       child.stdin.on('error', () => {}); child.stdin.end(prompt);
       child.on('error', e => { clearTimeout(timer); reject(new Error('Исполнитель Codex недоступен.')); });
       child.on('close', code => {
@@ -170,6 +176,7 @@ export class CodexRunner {
   // One clause, one wording, on request. Kept out of the analysis queue: it is short,
   // it belongs to a person waiting at the screen, and it must never displace a run.
   async proposal(request) {
+    requireCodexSnapshot(request?.inference);
     if (this.busy || this.active || this.closing) throw new HttpError(409, 'Сейчас выполняется запрос Codex. Повторите, когда очередь освободится.');
     this.busy=true;
     const cwd = join(this.dir, 'jobs', 'proposal-' + randomUUID());
@@ -187,8 +194,8 @@ export class CodexRunner {
         this.active={child,user:null,analysis:'proposal'};
         let output = '', errorText = '', exceeded = false;
         const timer = setTimeout(() => void stopChild(child), 3 * 60000); timer.unref();
-        child.stdout.on('data', chunk => { if (exceeded) return; output += chunk; if (output.length > 512 * 1024) { exceeded = true; output = ''; void stopChild(child); } });
-        child.stderr.on('data', chunk => { errorText = (errorText + chunk).slice(-4000); });
+        child.stdout.setEncoding('utf8').on('data', chunk => { if (exceeded) return; output += chunk; if (output.length > 512 * 1024) { exceeded = true; output = ''; void stopChild(child); } });
+        child.stderr.setEncoding('utf8').on('data', chunk => { errorText = (errorText + chunk).slice(-4000); });
         child.stdin.on('error', () => {}); child.stdin.end(requestInput.prompt);
         child.on('error', () => { clearTimeout(timer); reject(new HttpError(503, 'Исполнитель Codex недоступен.')); });
         child.on('close', code => {

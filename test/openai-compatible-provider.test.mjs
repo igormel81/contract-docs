@@ -165,3 +165,15 @@ test('health() probes a real completion and reports capabilities per structured-
   assert.equal(health.generationProbed, true);
   assert.ok(health.capabilities.includes('json_schema_strict'));
 });
+
+import {cycleAnswer,checkCycles} from './provider-cycle.mjs';
+test('compatible runner validates full saved and temporary cycles over loopback',async t=>{
+  const stages=[];
+  const {baseUrl}=await fixture(t,'/v1/chat/completions',({body,send})=>{
+    const content=cycleAnswer(body,stages);
+    if(!content)return false;
+    send(chatResponse({model:body.model,choices:[{index:0,finish_reason:'stop',message:{role:'assistant',content}}]}));
+    return true;
+  });
+  await checkCycles(t,new OpenAICompatibleProvider({...kimiConfig,baseUrl,contextWindow:524288}),stages);
+});

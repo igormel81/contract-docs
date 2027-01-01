@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../server/main.mjs';
 const dir=await mkdtemp(join(tmpdir(),'contract-docs-smoke-'));
-const app=await createApp({dir,runtime:process.env.DOCS_TEST_RUNTIME||'/run/contract-docs-verify',origin:'https://igoruan.ru',sandbox:true,autoTick:false});
+const app=await createApp({registration:'on',dir,runtime:process.env.DOCS_TEST_RUNTIME||'/run/contract-docs-verify',origin:'https://igoruan.ru',sandbox:true,autoTick:false});
 await new Promise(resolve=>app.server.listen(0,'127.0.0.1',resolve));
 const base=`http://127.0.0.1:${app.server.address().port}/docs/api`;
 let cookie='';

@@ -60,14 +60,29 @@ export class CloudRunner extends CodexRunner {
   async initLookup() { /* No lookup directories, processes or internet-search tool in cloud mode. */ }
   async login() { throw new HttpError(409, 'Облачного провайдера настраивает администратор установки; вход Codex здесь не используется.'); }
   async organizationLookup() { throw new HttpError(409, 'Интернет-поиск организации недоступен в облачном режиме. Заполните карточку вручную.'); }
-  async status(canManage = false) {
+  #lastHealth;
+  #pendingHealth;
+  async #health() {
+    if (this.#lastHealth?.until > Date.now()) return this.#lastHealth.value;
+    if (!this.#pendingHealth) {
+      this.#pendingHealth = Promise.resolve().then(() => this.#provider.health())
+        .then(health => health?.ready
+          ? { connected:true, state:'connected', revisionsAttested:false, generationProbed:health.generationProbed === true }
+          : { connected:false, state:'disconnected' })
+        .catch(error => ({ connected:false, state:'error', error:sanitized(error).message }))
+        .then(value => {
+          this.#lastHealth = {value, until:Date.now()+60_000};
+          return value;
+        }).finally(() => { this.#pendingHealth = null; });
+    }
+    return this.#pendingHealth;
+  }
+  async status(canManage = false, {cachedOnly=false} = {}) {
     const base = { scope: 'application', provider: this.#identity.provider, method: 'Cloud', canManage, login: null, model: this.#identity.model, inference: this.describe() };
     if (this.closing || !this.#enabled) return { ...base, connected: false, state: 'disconnected' };
-    try {
-      const health = await this.#provider.health();
-      if (!health?.ready || this.closing || !this.#enabled) return { ...base, connected: false, state: 'disconnected' };
-      return { ...base, connected: true, state: 'connected', revisionsAttested: false, generationProbed: health.generationProbed === true };
-    } catch (error) { return { ...base, connected: false, state: 'error', error: sanitized(error).message }; }
+    const health = cachedOnly ? this.#lastHealth?.value : await this.#health();
+    if (this.closing || !this.#enabled || !health) return { ...base, connected:false, state:'disconnected' };
+    return { ...base, ...health };
   }
   async #operation(user, analysis, stage, alive, action) {
     if (this.active) throw new HttpError(409, 'Сейчас выполняется облачный запрос. Повторите позже.');

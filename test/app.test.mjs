@@ -47,7 +47,7 @@ test('clause comparison marks what changed, what moved and what disappeared',()=
 });
 test('account isolation, uploads, immutable revisions, risks, CSRF and session revocation',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'contract-docs-test-'));
-  const origin='http://127.0.0.1:3107';const app=await createApp({dir,origin,sandbox:false,autoTick:false,codexAdmin:'tester_a',codex:fileURLToPath(new URL('./fake-codex.py',import.meta.url))});
+  const origin='http://127.0.0.1:3107';const app=await createApp({registration:'on',dir,origin,sandbox:false,autoTick:false,codexAdmin:'tester_a',codex:fileURLToPath(new URL('./fake-codex.py',import.meta.url))});
   await new Promise(resolve=>app.server.listen(0,'127.0.0.1',resolve));const base=`http://127.0.0.1:${app.server.address().port}/docs/api`;
   t.after(async()=>{await new Promise(resolve=>app.server.close(resolve));await rm(dir,{recursive:true,force:true});});
   async function request(path,data,session='',method='POST',headers={}) {
@@ -152,4 +152,24 @@ test('account isolation, uploads, immutable revisions, risks, CSRF and session r
   assert.equal((await request('/me',{current:'valid-passphrase-1',password:'valid-passphrase-new'},a.cookie,'PATCH')).status,200);
   assert.equal((await request('/me',undefined,a.cookie)).status,401);
   assert.equal((await request('/codex',undefined,b.cookie)).data.connected,true,'Password change does not disconnect the application');
+});
+
+test('closed registration blocks account creation and advertises the restriction',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'registration-off-')),origin='http://127.0.0.1:3107';
+  const options={dir,origin,autoTick:false,sandbox:false};
+  const enrollment=await createApp({...options,registration:'on'});
+  await new Promise(resolve=>enrollment.server.listen(0,'127.0.0.1',resolve));
+  const post={method:'POST',headers:{Origin:origin,'X-Docs-Request':'1','Content-Type':'application/json'},body:JSON.stringify({login:'existing',password:'synthetic-only'})};
+  try {
+    assert.equal((await fetch('http://127.0.0.1:'+enrollment.server.address().port+'/docs/api/register',post)).status,200);
+  } finally {await enrollment.close();}
+  const app=await createApp({...options,registration:'off'});
+  await new Promise(resolve=>app.server.listen(0,'127.0.0.1',resolve));
+  t.after(async()=>{await app.close();await rm(dir,{recursive:true,force:true});});
+  const base='http://127.0.0.1:'+app.server.address().port+'/docs';
+  const res=await fetch(base+'/api/register',{method:'POST',headers:{Origin:origin,'X-Docs-Request':'1','Content-Type':'application/json'},body:JSON.stringify({login:'probe',password:'synthetic-only'})});
+  assert.equal(res.status,403);
+  assert.equal((await (await fetch(base+'/health')).json()).registration,false);
+  assert.equal(app.db.prepare('SELECT count(*) n FROM users').get().n,1);
+  assert.equal((await fetch(base+'/api/login',post)).status,200);
 });

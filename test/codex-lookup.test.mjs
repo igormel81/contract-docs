@@ -22,7 +22,7 @@ async function fixture(t, codexAdmin = 'owner') {
   const options = { dir, origin: 'http://127.0.0.1:3107', sandbox: false, autoTick: false, codexAdmin, codex: fake };
   let app, base;
   async function start() {
-    app = await createApp(options);
+    app = await createApp({...options,registration:'on'});
     await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
     base = `http://127.0.0.1:${app.server.address().port}/docs/api`;
   }

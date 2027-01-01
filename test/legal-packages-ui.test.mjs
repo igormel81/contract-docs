@@ -35,13 +35,15 @@ test('load is explicit and renders untrusted package fields escaped', async () =
   assert.match(ui.view(), /Согласовать/);
 });
 
-test('import posts parsed JSON only after an explicit button action', async () => {
+test('import preserves exact file bytes including duplicate keys only after an explicit button action', async () => {
   const { ui, calls } = fixture({ response: { packageId: 'core-1', digest: 'a'.repeat(64), state: 'staged' } });
   const previous = globalThis.document;
-  globalThis.document = { querySelector: () => ({ files: [{ text: async () => '{"packageId":"core-1"}' }] }) };
+  const file = new Blob(['{ "packageId":"other", "packageId":"core-1" }']);
+  globalThis.document = { querySelector: () => ({ files: [file] }) };
   try {
     await ui.action('legal-package-import');
-    assert.deepEqual(calls[0], ['/legal-packages', { packageId: 'core-1' }, undefined]);
+    assert.equal(calls[0][0], '/legal-packages');
+    assert.equal(calls[0][1],file);
   } finally { globalThis.document = previous; }
 });
 

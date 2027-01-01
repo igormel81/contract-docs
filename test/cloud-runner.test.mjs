@@ -52,11 +52,11 @@ function fakeProvider(capture) {
   };
 }
 
-async function fixture(t) {
+async function fixture(t,provider) {
   const dir = await mkdtemp(join(tmpdir(), 'docs-cloud-runner-'));
   const capture = [];
   const options = { dir, origin: 'http://127.0.0.1:3107', sandbox: false, autoTick: false, codexAdmin: 'owner',
-    modelProvider: 'openai', cloud: { provider: fakeProvider(capture) } };
+    modelProvider: 'openai', cloud: { provider: provider || fakeProvider(capture) } };
   const app = await createApp(options);
   await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
   t.after(async () => {
@@ -149,6 +149,7 @@ test('proposal() returns text and usage, and is refused while busy', async t => 
 
 test('HTTP proposal endpoint passes the analysis inference pin to the cloud runner', async t => {
   const { app, userId, snapshot, capture } = await fixture(t);
+  snapshot.documents[0].blocks[0].text='А'.repeat(6100)+' Срок оплаты после подписания.';
   seedAnalysis(app, 'a-http', userId, snapshot);
   await app.runner.tick();
   app.db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(hash('test-session'), userId, Date.now() + 60000);
@@ -159,6 +160,7 @@ test('HTTP proposal endpoint passes the analysis inference pin to the cloud runn
   assert.equal(response.status, 200, JSON.stringify(body));
   assert.match(body.proposal, /площадок/);
   assert.equal(capture.at(-1).stage, 'proposal');
+  assert.ok(capture.at(-1).data.clauses[0].text.endsWith('после подписания.'));
   assert.equal(capture.at(-1).data.inference, undefined, 'the pin is checked, not sent to the model');
 });
 
@@ -177,4 +179,27 @@ test('logout() cancels an analysis sitting in the qualification phase', async t 
   const row = app.db.prepare('SELECT status, error FROM analyses WHERE id=?').get('a-stuck');
   assert.equal(row.status, 'cancelled');
   assert.ok(row.error);
+});
+
+test('cloud polling never generates and concurrent health probes share a cached result',async t=>{
+  let probes=0,clock=Date.now();
+  t.mock.method(Date,'now',()=>clock);
+  const provider={...fakeProvider(),async health(){probes++;return {ready:true}}};
+  const {app,userId}=await fixture(t,provider);
+  app.db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(hash('poll'),userId,Date.now()+120000);
+  const poll=async()=>await (await fetch(`http://127.0.0.1:${app.server.address().port}/docs/api/codex`,{headers:{Cookie:'docs_session=poll'}})).json();
+  assert.equal((await poll()).connected,false);
+  assert.equal(probes,0);
+  await Promise.all(Array.from({length:10},()=>app.runner.status()));
+  assert.equal((await poll()).connected,true);
+  await app.runner.status();
+  assert.equal(probes,1);
+  clock+=59999;
+  await app.runner.status();
+  assert.equal(probes,1);
+  clock+=1;
+  await poll();
+  assert.equal(probes,1);
+  await app.runner.status();
+  assert.equal(probes,2);
 });

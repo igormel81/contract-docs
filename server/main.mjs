@@ -95,6 +95,9 @@ function localProviderConfiguration(options) {
   return { kind, config, runnerOptions: {} };
 }
 export async function createApp(options = {}) {
+  const registrationMode = options.registration ?? process.env.DOCS_REGISTRATION ?? 'off';
+  if (!['on','off'].includes(registrationMode)) throw new Error('DOCS_REGISTRATION должен быть on или off.');
+  const registration = registrationMode === 'on';
   const dir = resolve(options.dir || process.env.DOCS_DATA || join(root, 'data'));
   const origin = options.origin || process.env.DOCS_ORIGIN || 'http://127.0.0.1:3107';
   const secure = new URL(origin).protocol === 'https:';
@@ -116,7 +119,14 @@ export async function createApp(options = {}) {
     if (error.code) throw new HttpError(400,error.message);
     throw error;
   };
-  const activeLegalCorpus = () => legalStore?.activeCorpus() || null;
+  const activeLegalCorpus = () => {
+    try { return legalStore?.activeCorpus() || null; }
+    catch (error) {
+      // Keep package administration available. Never fall back to another corpus on expiry.
+      if (!['PACKAGE_EXPIRED','CORPUS_EXPIRED','NORM_OUT_OF_DATE'].includes(error.code)) throw error;
+      return {status:'unavailable', norms:[]};
+    }
+  };
   const currentLegalCatalog = () => legalCatalog(new Date(), activeLegalCorpus());
   const codexAdmin = String(options.codexAdmin ?? process.env.DOCS_CODEX_ADMIN ?? '').normalize('NFKC').trim().toLowerCase();
   const canManageCodex = user => Boolean(codexAdmin) && user.login === codexAdmin;
@@ -133,7 +143,7 @@ export async function createApp(options = {}) {
   // The interface and every refusal message read the active executor from here
   // instead of assuming Codex (plans/features/(sep-26)-local-installation.md, LOC-03).
   const capabilities = () => runner.capabilities();
-  const connectionStatus = async user => ({ ...await runner.status(canManageCodex(user)), capabilities: capabilities() });
+  const connectionStatus = async (user, cachedOnly = false) => ({ ...await runner.status(canManageCodex(user), {cachedOnly}), capabilities: capabilities() });
   function requireCodexExecutor() {
     if (capabilities().provider !== 'codex') throw new HttpError(409, 'Вход Codex не используется: исполнитель анализа задан администратором установки при запуске.');
   }
@@ -202,10 +212,10 @@ export async function createApp(options = {}) {
     // leaves the installation perimeter.
     if (req.method === 'GET' && path === '/docs/health') {
       const caps = runner.capabilities();
-      return send(res, 200, { status: 'ok', version: VERSION, provider: caps.provider, external: caps.external });
+      return send(res, 200, { status: 'ok', version: VERSION, registration, provider: caps.provider, external: caps.external });
     }
     if (await servePublication(req,res,path,root)) return;
-    const publicFiles = { '/docs/logo.svg':['logo.svg','image/svg+xml'], '/docs/organizations.js':['organizations.js','text/javascript'], '/docs/': ['index.html','text/html'], '/docs/app.js': ['app.js','text/javascript'], '/docs/quick.js': ['quick.js','text/javascript'], '/docs/document-ui.js': ['document-ui.js','text/javascript'], '/docs/summary.js': ['summary.js','text/javascript'], '/docs/app.css': ['app.css','text/css'] };
+    const publicFiles = { '/docs/legal-packages-ui.js':['legal-packages-ui.js','text/javascript'], '/docs/logo.svg':['logo.svg','image/svg+xml'], '/docs/organizations.js':['organizations.js','text/javascript'], '/docs/': ['index.html','text/html'], '/docs/app.js': ['app.js','text/javascript'], '/docs/quick.js': ['quick.js','text/javascript'], '/docs/document-ui.js': ['document-ui.js','text/javascript'], '/docs/summary.js': ['summary.js','text/javascript'], '/docs/app.css': ['app.css','text/css'] };
     if (req.method === 'GET' && publicFiles[path]) {
       const [name, type] = publicFiles[path]; const content = await readFile(join(root, 'public', name));
       res.writeHead(200, { 'Content-Type': `${type}; charset=utf-8` }); return res.end(content);
@@ -215,6 +225,7 @@ export async function createApp(options = {}) {
     if (req.method !== 'GET' && (req.headers.origin !== origin || req.headers['x-docs-request'] !== '1')) throw new HttpError(403, 'Запрос не подтверждён. Обновите страницу приложения.');
     const ip = req.socket.remoteAddress === '127.0.0.1' || req.socket.remoteAddress === '::1' ? String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',').at(-1).trim() : req.socket.remoteAddress;
     if (req.method === 'POST' && ['/docs/api/login','/docs/api/register'].includes(path)) {
+      if (path.endsWith('/register') && !registration) throw new HttpError(403, 'Регистрация закрыта. Обратитесь к администратору.');
       limit(db, `auth:${ip}`, 30, 15 * 60000);
       const input = await jsonBody(req); const login = required(input.login, 64).normalize('NFKC').toLowerCase();
       if (!/^[\p{L}\p{N}_.-]{3,64}$/u.test(login)) throw new HttpError(400, 'Логин: 3–64 буквы, цифры, точка, дефис или подчёркивание.');
@@ -255,7 +266,7 @@ export async function createApp(options = {}) {
     if (path === '/docs/api/legal-packages') {
       requireLegalManager(user);
       if (req.method === 'GET') {
-        try { return send(res,200,{ packages:legalStore.list(), history:legalStore.history(), active:legalStore.activeCorpus() }); }
+        try { return send(res,200,{ packages:legalStore.list(), history:legalStore.history(), active:activeLegalCorpus() }); }
         catch(error){ legalPackageFailure(error); }
       }
       if (req.method === 'POST') {
@@ -322,7 +333,7 @@ export async function createApp(options = {}) {
         const org=organizations.save(user.id,input,orgMatch[1],job?.result);audit(db,user.id,null,'Обновлена организация',org.id);return send(res,200,org);
       }
     }
-    if (path === '/docs/api/codex' && req.method === 'GET') return send(res,200,await connectionStatus(user));
+    if (path === '/docs/api/codex' && req.method === 'GET') return send(res,200,await connectionStatus(user,true));
     if (path === '/docs/api/codex/login' && req.method === 'POST') {
       requireCodexExecutor(); requireCodexAdmin(user); limit(db,'codex-login:application',5,3600000);
       const connection = await runner.login(); audit(db,user.id,null,'Начат общий вход Codex'); return send(res,200,connection);
@@ -552,7 +563,7 @@ export async function createApp(options = {}) {
         const snapshot=parse(analysis.snapshot);
         const clauses=finding.sources.map(s=>{
           const document=snapshot.documents.find(d=>d.id===s.fileId), block=document?.blocks.find(b=>b.id===s.blockId);
-          return block?{document:document.name,clause:block.locator?.label||'без номера',text:block.text.slice(0,6000)}:null;
+          return block?{document:document.name,clause:block.locator?.label||'без номера',text:block.text}:null;
         }).filter(Boolean);
         const rule=snapshot.rules.find(r=>r.id===finding.rule);
         const answer=await runner.proposal({inference:snapshot.inference,profile:snapshot.profile,rule:rule&&{id:rule.id,title:rule.title,instruction:rule.instruction,avoid:rule.avoid},

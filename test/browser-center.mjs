@@ -10,7 +10,7 @@ import {createApp} from '../server/main.mjs';
 const require=createRequire(import.meta.url),puppeteer=require('puppeteer');
 const screenshotDir=process.env.DOCS_UI_SCREENSHOTS||tmpdir();
 const root=await mkdtemp(join(tmpdir(),'docs-quick-ui-'));
-const app=await createApp({dir:join(root,'data'),runtime:join(root,'runtime'),origin:'http://127.0.0.1:3119',sandbox:false,autoTick:false,codexAdmin:'owner',codex:new URL('./fake-codex.py',import.meta.url).pathname});
+const app=await createApp({registration:'on',dir:join(root,'data'),runtime:join(root,'runtime'),origin:'http://127.0.0.1:3119',sandbox:false,autoTick:false,codexAdmin:'owner',codex:new URL('./fake-codex.py',import.meta.url).pathname});
 await new Promise(resolve=>app.server.listen(3119,'127.0.0.1',resolve));
 let browser;
 try{
@@ -133,6 +133,7 @@ sys.stdout.buffer.write(b.getvalue())`,text]);await writeFile(join(root,name),by
   await assertRepositoryLink('login');
   for(const width of [1440,768,375]){
     await page.setViewport({width,height:900});
+    assert.match(await page.$eval('.clause-example',el=>el.textContent),/Пример разбора.*п\. 4\.2/s);
     assert.equal(await page.$$eval('#promo-title',els=>els.length),1);
     assert.match(await page.$eval('.promo-audience',el=>el.textContent),/подрядчиков, юристов и руководителей проектов/);
     assert.equal(await page.$$eval('.promo-benefits li',els=>els.length),3);
@@ -151,8 +152,10 @@ sys.stdout.buffer.write(b.getvalue())`,text]);await writeFile(join(root,name),by
   assert.equal(await page.$eval('meta[name=description]',el=>el.content),'Внутреннее рабочее место для договоров, редакций и рисков.');
   await page.click('[data-action=auth-mode]');await page.type('[name=login]','owner');await page.type('[name=password]','synthetic-ui-password');await page.click('[data-form=auth] [type=submit]');
   await page.waitForSelector('[data-action=quick-open]');
+  await page.waitForSelector('.start-view [data-action=new-organization]');
+  assert.equal(await page.$$eval('.start-options section',els=>els.length),2);
   await assertRepositoryLink('workspace');
-  await page.click('[data-action=quick-open]');await page.waitForSelector('[data-action=new-organization]');
+  await page.click('[data-action=quick-open]');await page.waitForSelector('.quick-main [data-action=new-organization]',{visible:true});
   assert.equal(await page.$('#quick-file-picker'),null,'No upload before choosing organization');
   await page.click('[data-action=new-organization]');await page.type('[name=name]','Исполнитель А');
   await page.click('.organization-form details summary');await page.type('[name=base]','Казань');await page.click('[data-form=organization] [type=submit]');
@@ -351,6 +354,8 @@ sys.stdout.buffer.write(b.getvalue())`,text]);await writeFile(join(root,name),by
   assert.match(await page.$eval('.risk-card [data-action=risk-source]',el=>el.textContent),/v1.*п\. 6\.2/,'The registry names the clause the risk came from');
   await page.screenshot({path:join(screenshotDir,'center-registry-1440.png'),fullPage:true});
   await page.click('[data-action=tab][data-value=analysis]');await page.waitForSelector('[data-action=summary-open]');
+  // Some headless Chrome builds expose Web Share. Exercise both branches deterministically.
+  await page.evaluate(()=>Object.defineProperty(navigator,'share',{configurable:true,value:undefined}));
   await page.click('[data-action=summary-open]');await page.waitForSelector('#summary-text');
   const letter=await page.$eval('#summary-text',el=>el.value);
   assert.match(letter,/Статус: ревью завершено/);assert.match(letter,/п\. 6\.2/);assert.ok(!letter.split('\n').filter(line=>line.startsWith('Пункт:')).some(line=>/\bb\d+\b/.test(line)),'Internal block identifiers never reach a reference');
@@ -389,6 +394,8 @@ sys.stdout.buffer.write(b.getvalue())`,'6.2. '+('Работы выполняют
   await page.goto('http://127.0.0.1:3119/docs/#'+stored,{waitUntil:'networkidle0'});await page.reload({waitUntil:'networkidle0'});
   await page.click('[data-action=tab][data-value=set]');await page.click('[data-action=compare]');
   await page.waitForSelector('.clause-comparison .comparison');
+  await page.click('[data-action=compare-next]');
+  assert.ok(await page.$eval('[data-change]:focus',el=>el.querySelector('details').open));
   const texts=await page.$$eval('.clause-comparison .diff-text',els=>els.map(el=>el.textContent));
   assert.ok(texts.some(text=>text.endsWith('Оплата в течение 10 дней.')));assert.ok(texts.some(text=>text.endsWith('Оплата в течение 30 дней.')));
   assert.match(await page.$eval('.clause-comparison del',el=>el.textContent),/10/);assert.match(await page.$eval('.clause-comparison ins',el=>el.textContent),/30/);

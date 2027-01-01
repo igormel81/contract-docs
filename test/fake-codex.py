@@ -7,6 +7,17 @@ import os
 import pathlib
 import time
 
+def split_message(answer):
+    line = json.dumps({'type':'item.completed','item':{'type':'agent_message','text':json.dumps(answer, ensure_ascii=False)}}, ensure_ascii=False).encode()
+    cut = line.index('Я'.encode()) + 1
+    sys.stdout.buffer.write(line[:cut])
+    sys.stdout.buffer.flush()
+    time.sleep(0.08)
+    sys.stdout.buffer.write(line[cut:] + b'\n')
+    sys.stdout.buffer.flush()
+    print(json.dumps({'type':'turn.completed','usage':{'input_tokens':1,'output_tokens':1}}))
+    sys.exit(0)
+
 authdir = pathlib.Path(os.environ['CODEX_HOME'])
 assert authdir.name == 'application', 'Tests must use application-scoped credentials'
 if sys.argv[1] == 'login':
@@ -42,6 +53,8 @@ if 'ДАННЫЕ КОМПЛЕКТА:' not in prompt:
     # Wording for a single clause, requested from the interface.
     request = json.loads(prompt.split('ДАННЫЕ:\n', 1)[1])
     assert request['clauses'], 'Formulation requires the clause text'
+    if request['finding']['rule'] == 'SPLIT_UTF8':
+        split_message({'proposal':'Язык договора','note':''})
     answer = {'proposal': 'Стороны согласовывают перечень площадок [перечень] и оплату выездов [параметр].',
               'note': 'Тестовая формулировка по правилу ' + request['finding']['rule']}
     print(json.dumps({'type':'thread.started','thread_id':str(uuid.uuid4())}))
@@ -91,6 +104,10 @@ elif review:
 else:
     output = {'summary':'Только тестовая сводка', 'qualifications':qualifications, 'passport':passport, 'coverage':coverage, 'limitations':limitations, 'changes':[],
               'findings':[{'id':'test-finding','rule':'LOC-01','title':'Тестовый риск места работ','severity':'medium','description':'Искусственное замечание для проверки привязки к исходнику.','sources':passport[0]['sources'],'legalSources':[],'legalType':'not_applicable','proposal':'Уточнить порядок согласования места выполнения работ.','review':'primary'}]}
+if 'SPLIT_UTF8' in payload:
+    output['summary'] = 'Язык договора'
+    output['limitations'] = ['я' * 12000] * 3
+    split_message(output)
 print(json.dumps({'type':'thread.started','thread_id':str(uuid.uuid4())}))
 print(json.dumps({'type':'item.completed','item':{'type':'agent_message','text':json.dumps(output)}}))
 print(json.dumps({'type':'turn.completed','usage':{'input_tokens':1,'output_tokens':1}}))

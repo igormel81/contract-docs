@@ -106,6 +106,9 @@ test('verified status requires issuer verification and real effective dates for 
   legal.provenance.currentEditionVerified = true;
   for (const norm of legal.norms) norm.provenance.currentEditionVerified = true;
   assert.equal(legalStatus(legal, now), 'verified');
+  const categorical={...finding(),legalType:'mandatory_violation',rule:'LOC-01'};
+  assert.doesNotThrow(()=>validateLegalResult({...result(),findings:[categorical]},{legal},now));
+  assert.throws(()=>validateLegalResult({...result(),findings:[{...categorical,legalSources:[]}]},{legal},now),/цитата/);
   legal.norms[0].effectiveFrom = null;
   assert.equal(legalStatus(legal, now), 'reference_only');
   legal.norms[0].effectiveFrom = '2026-10-01';
@@ -245,4 +248,20 @@ test('a legal-v2 review cannot use legacy normalization to omit required fields'
   const delta = { summary: primary.summary, passport: primary.passport, coverage: primary.coverage, limitations: [], changes: [], added: [],
     verdicts: [{ id: 'law', verdict: 'confirmed', reason: 'Проверено', title: '', description: '', severity: '', proposal: '', sources: [], legalSources: [] }] };
   assert.throws(() => parseReview(primary, delta), /структуре решений/);
+});
+
+test('categorical conclusions require a verified corpus and a checked source for every rule',()=>{
+  const captured=snapshot();
+  for(const legalType of ['mandatory_violation','invalidity_or_unenforceability']){
+    const item={...finding(),rule:'LOC-01',legalType};
+    for(const legalSources of [[],item.legalSources]){
+      assert.throws(()=>validateLegalResult({...result(),findings:[{...item,legalSources}]},captured,now),/подтверждённ/);
+    }
+  }
+});
+
+test('a pinned legal package cannot outlive its own expiry on retry',()=>{
+  const legal=snapshot().legal;
+  legal.packageExpiresAt=now.toISOString();
+  assert.equal(legalStatus(legal,now),'stale');
 });

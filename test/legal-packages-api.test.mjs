@@ -37,7 +37,7 @@ test('legal package API enforces manager access, four-eyes approval, digest bind
   const keyFile = join(root, 'trusted-keys.json');
   const packageDir = join(root, 'legal-packages');
   await writeFile(keyFile, JSON.stringify({ 'test-publisher': issuer.publicKey.export({ type: 'spki', format: 'pem' }) }));
-  const app = await createApp({ dir: join(root, 'data'), runtime: join(root, 'runtime'), origin, sandbox: false,
+  const app = await createApp({registration:'on', dir: join(root, 'data'), runtime: join(root, 'runtime'), origin, sandbox: false,
     autoTick: false, codex: fakeCodex,
     legalPackages: { trustedKeysFile: keyFile, directory: packageDir, reviewers: ['manager_a', 'manager_b'] } });
   await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
@@ -56,6 +56,11 @@ test('legal package API enforces manager access, four-eyes approval, digest bind
     const ordinary = await request('/register', { login: 'ordinary_user', password: 'valid-ordinary-password' });
     assert.equal(a.status, 200); assert.equal(b.status, 200); assert.equal(ordinary.status, 200);
 
+    const module = await fetch(base.replace('/api','/legal-packages-ui.js'));
+    assert.equal(module.status,200);
+    assert.match(module.headers.get('content-type'),/javascript/);
+    const duplicate=Buffer.from(packageBytes('synthetic-p1','synthetic-v1').toString().replace('{','{"manifest":{},'));
+    assert.equal((await request('/legal-packages',duplicate,a.cookie,'POST',true)).status,400);
     const first = await request('/legal-packages', packageBytes('synthetic-p1', 'synthetic-v1'), a.cookie, 'POST', true);
     assert.equal(first.status, 201, JSON.stringify(first.data));
     assert.equal((await request('/legal-packages', undefined, ordinary.cookie)).status, 403);
@@ -85,6 +90,14 @@ test('legal package API enforces manager access, four-eyes approval, digest bind
     assert.equal(secondActivation.status, 200, JSON.stringify(secondActivation.data));
     assert.deepEqual(secondActivation.data.recheck.candidates.map(item => item.analysisId), ['manager-analysis']);
     assert.equal((await request('/legal-base', undefined, ordinary.cookie)).data.packageId, 'synthetic-p2');
+    app.legalStore.clock=()=>new Date(Date.now()+26*86400000);
+    const expired=await request('/bootstrap',undefined,a.cookie);
+    assert.equal(expired.status,200);
+    assert.equal(expired.data.legal.status,'unavailable');
+    assert.deepEqual(expired.data.legal.norms,[]);
+    const listing=await request('/legal-packages',undefined,a.cookie);
+    assert.equal(listing.status,200);
+    assert.equal(listing.data.packages.find(p=>p.packageId==='synthetic-p2').state,'expired');
   } finally {
     await app.close(); await rm(root, { recursive: true, force: true });
   }

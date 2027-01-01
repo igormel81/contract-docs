@@ -270,3 +270,26 @@ test('proposal() while execute is busy throws 409', async t => {
     err => err.status === 409
   );
 });
+
+test('Codex rejects foreign inference pins before any connection check', async t=>{
+  const {app,userId,snapshot}=await fixture(t);
+  let checks=0;
+  app.runner.status=async()=>{checks++;return {connected:false};};
+  for(const provider of ['local','openai']){
+    const inference={provider,model:'fixture'};
+    await assert.rejects(app.runner.proposal({inference}),{status:409});
+    await assert.rejects(app.runner.execute(userId,'foreign',{...snapshot,inference},'primary'),{status:409});
+    await assert.rejects(app.runner.execute(userId,'foreign',snapshot,'review',{execution:{inference}}),{status:409});
+  }
+  assert.equal(checks,0);
+});
+test('Codex decodes split Cyrillic characters in long JSON lines and proposals', async t=>{
+  const {app,userId,snapshot}=await fixture(t);
+  await setupAuth(app);
+  snapshot.documents[0].blocks[0].text='SPLIT_UTF8 Проверка оплаты работ.';
+  seedAnalysis(app,'split',userId,snapshot);
+  const primary=await app.runner.execute(userId,'split',snapshot,'primary');
+  assert.equal(primary.summary,'Язык договора');
+  const result=await app.runner.proposal({finding:{rule:'SPLIT_UTF8'},clauses:[{text:'Текст'}]});
+  assert.equal(result.proposal,'Язык договора');
+});

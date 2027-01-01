@@ -52,7 +52,7 @@ async function fixture(t) {
   const capture = [];
   const options = { dir, origin: 'http://127.0.0.1:3107', sandbox: false, autoTick: false, codexAdmin: 'owner',
     modelProvider: 'local', local: { provider: fakeProvider(capture) } };
-  const app = await createApp(options);
+  const app = await createApp({...options,registration:'on'});
   await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
   t.after(async () => {
     await app.runner.stop();

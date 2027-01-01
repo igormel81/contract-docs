@@ -44,6 +44,7 @@ export function readLegalCorpus(path = corpusPath, expectedHash = expectedSha256
 
 export function legalStatus(legal, at = new Date()) {
   if (!legal || !legal.norms?.length || legal.status === 'unavailable') return 'unavailable';
+  if (legal.packageExpiresAt && !(Date.parse(legal.packageExpiresAt) > at.getTime())) return 'stale';
   if (!validDate(legal.reviewDueAt) || at.toISOString().slice(0, 10) > legal.reviewDueAt) return 'stale';
   // A fresh download is not proof of an effective consolidated edition.
   const date = at.toISOString().slice(0, 10);
@@ -56,6 +57,7 @@ export function legalStatus(legal, at = new Date()) {
 }
 
 export function legalCatalog(at = new Date(), suppliedCorpus = null) {
+  if (suppliedCorpus?.status === 'unavailable') return unavailable('Срок действия нормативного пакета или его редакции истёк. Загрузите проверенное обновление.');
   let corpus;
   try { corpus = suppliedCorpus ? materializeCorpus(structuredClone(suppliedCorpus)) : readLegalCorpus(); }
   catch { corpus = unavailable('Активный нормативный пакет недоступен или повреждён.'); }
@@ -77,6 +79,10 @@ export function validateLegalResult(result, snapshot, at = new Date()) {
   const status = legalStatus(legal, at);
   const norms = new Map((legal?.norms || []).map(n => [n.id, n]));
   for (const item of result.findings) {
+    if (['mandatory_violation','invalidity_or_unenforceability'].includes(item.legalType) &&
+        (status !== 'verified' || !item.legalSources?.length)) {
+      throw new Error('Для категорического вывода нужна подтверждённая редакция нормы и проверяемая цитата.');
+    }
     if (item.legalSources?.length && ['stale', 'unavailable'].includes(status)) throw new Error('Нормативные основания недоступны или просрочены; требуется обновление корпуса.');
     for (const ref of item.legalSources || []) {
       const norm = norms.get(ref.normId);
