@@ -1,8 +1,8 @@
 # Contract Docs — анализ договоров и управление рисками
 
-Веб-приложение для проверки договоров и приложений в PDF, DOC и DOCX: двухэтапный LLM-анализ с отдельным ревью, рекомендации по изменению условий, сравнение редакций и отслеживание договорных рисков со ссылками на исходные пункты. Текущая версия — пилот 0.3.6.
+Веб-приложение для проверки договоров и приложений в PDF, DOC и DOCX: двухэтапный LLM-анализ с отдельным ревью, рекомендации по изменению условий, сравнение редакций и отслеживание договорных рисков со ссылками на исходные пункты. Текущая версия — пилот 0.3.7.
 
-**Contract Docs** is a self-hosted contract review and risk management web application for Russian-language contracts. It supports PDF, DOC and DOCX, two-stage LLM analysis with a separate review, clause-level citations, amendment suggestions, document version comparison and risk mitigation tracking. Built with Node.js and SQLite, with a single runtime dependency (AJV). The analysis executor is chosen at startup through `DOCS_MODEL_PROVIDER`: `codex` (shared ChatGPT login, the mode running on the public pilot), `local` (an internal vLLM server — no subscription, no API key, outbound addresses restricted to private ranges), or a cloud vendor (`openai`, `deepseek`, `kimi`, `anthropic`). The local and cloud paths are covered by tests against synthetic servers; neither has been accepted against a real vLLM/GPU deployment. OCR and signed legal-package foundations remain tested modules not yet exposed in the application.
+**Contract Docs** is a self-hosted contract review and risk management web application for Russian-language contracts. It supports PDF, DOC and DOCX, two-stage LLM analysis with a separate review, clause-level citations, amendment suggestions, document version comparison and risk mitigation tracking. Built with Node.js and SQLite, with a single runtime dependency (AJV). The analysis executor is chosen at startup through `DOCS_MODEL_PROVIDER`: `codex` (shared ChatGPT login, the mode running on the public pilot), `local` (an internal vLLM server — no subscription, no API key, outbound addresses restricted to private ranges), or a cloud vendor (`openai`, `deepseek`, `kimi`, `anthropic`). The local and cloud paths are covered by tests against synthetic servers; neither has been accepted against a real vLLM/GPU deployment. Designated reviewers can import, approve and activate signed legal packages. OCR remains a separate module.
 
 [Сервис / Web app](https://igoruan.ru/docs/) · [Установка / Deployment](references/local-deployment.md) · [Архитектура / Architecture](<specs/(sep-26)-on-premise-architecture.md>) · [История выпусков / Changelog](changelog/README.md)
 
@@ -88,7 +88,7 @@ LAW-01 не входит в покрытие: правило, которое п�
 
 ## Ограничения пилота
 
-- OCR не подключён. Нормативный корпус работает в режиме `reference_only`: действующая редакция и даты действия норм не подтверждены. LAW-01 формирует вопросы для юриста, его покрытие остаётся «нужны данные»; это не заключение о соответствии закону. Услуги, лицензирование ПО, персональные данные, налоги, закупки и судебная практика пока вне корпуса. Обновление — проверенным пакетом в составе релиза, не автоматически.
+- OCR не подключён. У встроенного нормативного снимка истёк срок проверки. До обновления новые правовые выводы заблокированы, проверка договорных условий остаётся доступной. Назначенные ответственные могут импортировать, согласовать и активировать подписанное обновление. Статус `verified` присваивает только назначенный юрист.
 - Текст для менеджера выносит условия договора за пределы контролируемого контура: отправку выполняет человек, приложение ничего не отправляет само. Формирование текста и выгрузка JSON записываются в журнал.
 - PDF читается по текстовому слою. DOC — antiword; DOCX — ограниченный разбор XML. Изображения, сложная разметка и исправления требуют проверки оригинала. В режиме хранилища оригиналы не преобразуются и не удаляются; при разовой проверке они удаляются после чтения.
 - В хранилище: до 20 МБ на файл, 200 МБ на пользователя, 2 ГБ суммарно; не более 50 файлов в комплекте, 360 000 символов на анализ. Превышения блокируются, текст не обрезается. Для разового режима действуют отдельные ограничения выше.
@@ -133,7 +133,7 @@ npm start
 
 При обновлении 0.1.0 → 0.1.1 личные каталоги `$DOCS_DATA/codex/<user-id>` не переносятся и не удаляются; новая версия их не использует. Нужен отдельный подтверждённый вход для приложения. Миграция таблиц и изменение пользовательских паролей не нужны.
 
-В рабочей версии регистрация закрыта по умолчанию (`DOCS_REGISTRATION=off`). Для первого входа временно запустите `DOCS_REGISTRATION=on npm start` в среде с доступом только у администратора. Создайте учётные записи, затем перезапустите без этого флага. При открытой регистрации любой посетитель сможет создать аккаунт и использовать общую очередь. Вход для существующих пользователей работает при обоих значениях. В ранее выпущенном архиве 0.3.6 переключателя нет.
+С версии 0.3.7 регистрация закрыта по умолчанию (`DOCS_REGISTRATION=off`). Для первого входа временно запустите `DOCS_REGISTRATION=on npm start` в среде с доступом только у администратора. Создайте учётные записи, затем перезапустите без этого флага. При открытой регистрации любой посетитель сможет создать аккаунт и использовать общую очередь. Вход для существующих пользователей работает при обоих значениях. В ранее выпущенном архиве 0.3.6 переключателя нет.
 
 ## Безопасность и размещение
 
